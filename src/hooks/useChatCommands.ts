@@ -353,7 +353,7 @@ export function useChatCommands({
       case 'help':
       case 'h': {
         const helpMsg = `Danh sách các lệnh hỗ trợ:
-📌 /play <link hoặc từ khóa> (hoặc /p) - Thêm nhạc vào hàng đợi.
+📌 /play <link video/playlist hoặc từ khóa> (hoặc /p) - Thêm nhạc hoặc cả playlist vào hàng đợi.
 ⏸️ /pause - Tạm dừng nhạc (Chủ phòng).
 ▶️ /resume (hoặc /unpause) - Tiếp tục phát nhạc (Chủ phòng).
 ⏭️ /skip (hoặc /next) - Bỏ qua bài hát hiện tại (Chủ phòng).

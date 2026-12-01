@@ -23,7 +23,7 @@ interface ChatBoxProps {
 }
 
 const COMMANDS = [
-  { cmd: '/play', desc: 'Phát nhạc YouTube (link hoặc từ khóa)' },
+  { cmd: '/play', desc: 'Phát nhạc YouTube (link video, playlist hoặc từ khóa)' },
   { cmd: '/voteskip', desc: 'Bình chọn bỏ qua bài hát (vs)' },
   { cmd: '/pause', desc: 'Tạm dừng nhạc (Chủ phòng)' },
   { cmd: '/resume', desc: 'Tiếp tục phát nhạc (Chủ phòng)' },
@@ -61,7 +61,7 @@ const HELP_COMMANDS = [
   {
     cmd: '/play <link>',
     alias: '/p',
-    desc: 'Phát video hoặc thêm vào hàng đợi.',
+    desc: 'Phát video, cả playlist YouTube hoặc từ khóa vào hàng đợi.',
     dotClass: 'bg-accent',
   },
   {

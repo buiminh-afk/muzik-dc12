@@ -833,7 +833,7 @@ export default function YoutubePlayer({
             </div>
             <h3 className="font-semibold text-lg text-[#F5F3EE] mb-1.5">Phòng Đang Trống Nhạc</h3>
             <p className="text-xs text-[#A8A49C] max-w-xs leading-relaxed">
-              Gõ lệnh <code className="bg-white/10 px-1.5 py-0.5 rounded font-mono text-accent">/play &lt;link&gt;</code> hoặc tìm kiếm nhạc phía trên để phát cùng mọi người!
+              Gõ lệnh <code className="bg-white/10 px-1.5 py-0.5 rounded font-mono text-accent">/play &lt;link video/playlist&gt;</code> hoặc tìm kiếm nhạc phía trên để phát cùng mọi người!
             </p>
           </div>
         )}
