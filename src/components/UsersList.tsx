@@ -21,17 +21,15 @@ interface UsersListProps {
 
 export default function UsersList({ users, myClientId }: UsersListProps) {
   return (
-    <div className="flex flex-col h-full">
-      <div className="flex items-center gap-2 mb-3">
-        <Users size={18} className="text-purple-400" />
-        <span className="text-sm font-semibold uppercase tracking-wider text-muted flex-1">
-          Trực Tuyến ({users.length})
+    <div className="flex flex-col h-full min-h-0">
+      <div className="flex items-center gap-2 mb-3 shrink-0">
+        <Users size={16} className="text-accent shrink-0" aria-hidden="true" />
+        <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary flex-1 tabular-nums">
+          Trực tuyến ({users.length})
         </span>
       </div>
 
-      <div 
-        className="flex-1 overflow-y-auto pr-1 flex flex-col gap-2 scrollbar-thin"
-      >
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2">
         {users.map((user) => {
           const isMe = user.clientId === myClientId;
           const firstLetter = user.username.charAt(0).toUpperCase();
@@ -39,49 +37,60 @@ export default function UsersList({ users, myClientId }: UsersListProps) {
           return (
             <div
               key={user.presence_ref}
-              className={`flex items-center gap-3 p-2 rounded-lg border transition-all ${
+              className={`flex items-center gap-3 p-2.5 rounded-xl border transition-colors ${
                 isMe
-                  ? 'bg-secondary/10 border-secondary/20'
-                  : 'bg-default-100 border-default-200'
+                  ? 'bg-accent-soft border-accent/30'
+                  : 'bg-elevated/60 border-line-subtle'
               }`}
             >
-              {/* Avatar với viền màu được gán ngẫu nhiên */}
-              <div className="relative">
+              {/* Avatar với viền màu nhận diện */}
+              <div className="relative shrink-0">
                 <div
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-white shadow-inner"
+                  className="w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold text-ink-primary border-2"
                   style={{
-                    backgroundColor: `${user.color}30`,
-                    border: `2px solid ${user.color}`,
-                    textShadow: `0 0 4px ${user.color}80`
+                    backgroundColor: `${user.color}24`,
+                    borderColor: user.color,
                   }}
                 >
                   {firstLetter}
                 </div>
-                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-success border-2 border-background"></span>
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-status-live border-2 border-surface"
+                  aria-hidden="true"
+                />
               </div>
 
-              {/* Username */}
+              {/* Username & badges */}
               <div className="flex-1 min-w-0 flex items-center gap-2">
                 <span
-                  className={`text-sm truncate ${isMe ? 'text-secondary font-bold' : 'text-foreground'}`}
+                  className={`text-sm truncate ${
+                    isMe ? 'text-accent font-semibold' : 'text-ink-primary font-medium'
+                  }`}
                   title={user.username}
                 >
                   {user.username}
                 </span>
                 {isMe && (
-                  <span className="text-[10px] uppercase font-bold tracking-wider px-1.5 py-0.5 rounded-full bg-secondary/20 text-secondary shrink-0">
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-accent-soft text-accent shrink-0">
                     Bạn
                   </span>
                 )}
                 {user.isHost && (
-                  <Crown size={14} className="text-warning shrink-0" />
+                  <span title="Chủ phòng" className="inline-flex items-center shrink-0">
+                    <Crown
+                      size={14}
+                      className="text-status-warn shrink-0"
+                      aria-label="Chủ phòng"
+                    />
+                  </span>
                 )}
                 {user.votedToSkip && (
-                  <span
-                    className="text-yellow-400 flex items-center"
-                    title="Đã bỏ phiếu skip"
-                  >
-                    <FastForward size={12} fill="currentColor" style={{ opacity: 0.8 }} />
+                  <span title="Đã bỏ phiếu skip" className="inline-flex items-center shrink-0">
+                    <FastForward
+                      size={13}
+                      className="text-status-warn shrink-0"
+                      aria-label="Đã bỏ phiếu bỏ qua"
+                    />
                   </span>
                 )}
               </div>

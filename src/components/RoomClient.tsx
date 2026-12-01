@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
-import { Card, Button, Dropdown, DropdownTrigger, DropdownMenu, DropdownItem, Chip, Avatar } from "@nextui-org/react";
 import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import YoutubePlayer from './YoutubePlayer';
 import QueueList, { PlaylistItem } from './QueueList';
@@ -13,14 +12,13 @@ import { useQueue } from '@/hooks/useQueue';
 import { useChatCommands } from '@/hooks/useChatCommands';
 import { useRoomSync } from '@/hooks/useRoomSync';
 import { useToast } from '@/components/ToastContext';
+import { useTheme } from '@/components/ThemeContext';
 import {
   Disc,
   Share2,
   LogOut,
-  Sparkles,
   MonitorPlay,
   RefreshCw,
-  HelpCircle,
   Sun,
   Moon,
   Video,
@@ -29,56 +27,39 @@ import {
   MoreVertical,
   Headphones,
   Lightbulb,
-  LightbulbOff,
-  X
+  Users,
+  ListMusic,
+  MessageSquare,
 } from 'lucide-react';
-import 'intro.js/introjs.css';
 
 interface RoomClientProps {
   roomId: string;
 }
 
 const AVATAR_COLORS = [
-  '#FF007F', '#00F0FF', '#7000FF', '#FF9F00', '#00FF66',
-  '#FF3366', '#33CCFF', '#CC33FF', '#FFCC00', '#33FF99'
+  '#E87A35', '#34D399', '#FBBF24', '#F87171', '#60A5FA',
+  '#FB923C', '#2DD4BF', '#A3E635', '#F472B6', '#C084FC',
 ];
 
-
+type MobileTab = 'queue' | 'chat' | 'users';
+type DockTab = 'chat' | 'users';
 
 export default function RoomClient({ roomId }: RoomClientProps) {
   const router = useRouter();
   const { showToast } = useToast();
+  const { theme, toggleTheme } = useTheme();
 
-  // State quản lý theme & mobile menu
-  const [theme, setTheme] = useState<string>('dark');
-  const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
-  const THEMES = ['dark', 'light', 'cyberpunk', 'forest', 'ocean'];
-
-  // Khôi phục theme từ localStorage
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('yt_together_theme') || 'dark';
-    setTheme(savedTheme);
-    document.documentElement.classList.remove('dark', 'light', 'cyberpunk', 'forest', 'ocean');
-    document.documentElement.classList.add(savedTheme);
-  }, []);
-
-  const toggleTheme = () => {
-    setTheme(prev => {
-      const newTheme = prev === 'dark' ? 'light' : 'dark';
-      localStorage.setItem('yt_together_theme', newTheme);
-      document.documentElement.classList.remove('dark', 'light');
-      document.documentElement.classList.add(newTheme);
-      return newTheme;
-    });
-  };
+  const [dockTab, setDockTab] = useState<DockTab>('chat');
+  const [mobileTab, setMobileTab] = useState<MobileTab>('queue');
 
   // State quản lý kết nối & user
   const [username, setUsername] = useState('');
   const [hasLoadedName, setHasLoadedName] = useState(false);
   const [nameInput, setNameInput] = useState('');
-  const [color, setColor] = useState('#00F0FF');
+  const [color, setColor] = useState('#E87A35');
   const [localRefId, setLocalRefId] = useState<string | null>(null);
   const [users, setUsers] = useState<RoomUser[]>([]);
   const [dbHostClientId, _setDbHostClientId] = useState<string | null>(null);
@@ -95,7 +76,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   const [passwordError, setPasswordError] = useState('');
 
   // State quản lý trình phát, queue & chat
-  const [playlistIdToLoad, setPlaylistIdToLoad] = useState<string | null>(null);
+  const [playerReloadToken, setPlayerReloadToken] = useState(0);
   const [roomName, setRoomName] = useState(`Phòng ${roomId}`);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isTheaterMode, setIsTheaterMode] = useState(false);
@@ -136,6 +117,27 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   const finishedItemIdRef = useRef<string | null>(null);
   const hasReceivedInitialSyncRef = useRef<boolean>(false);
   const playNextSongRef = useRef<() => void>(() => {});
+
+  // Đóng mobile overflow menu khi click ngoài hoặc Escape
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(event.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [mobileMenuOpen]);
 
   // Helper hiển thị tin nhắn hệ thống
   const addSystemMessage = (text: string, isError = false) => {
@@ -198,7 +200,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
           updated_at: new Date().toISOString()
         })
         .eq('id', roomId);
-        
+
       if (error) {
         console.error('[RoomClient] Lỗi cập nhật DB:', error);
       }
@@ -260,7 +262,8 @@ export default function RoomClient({ roomId }: RoomClientProps) {
     updateRoomInDb,
     getCurrentUser,
     getIsCurrentHost,
-    setMessages
+    setMessages,
+    setPlayerReloadToken,
   });
 
   // 2. Hook useQueue
@@ -280,7 +283,6 @@ export default function RoomClient({ roomId }: RoomClientProps) {
     handlePlayItem,
     handleMoveNext,
     playNextSong,
-    handlePlaylistLoaded,
     handleVideoTitleLoaded
   } = useQueue({
     roomId,
@@ -354,18 +356,18 @@ export default function RoomClient({ roomId }: RoomClientProps) {
       type: 'broadcast',
       event: 'system_action',
       payload: {
-        text: `🗳️ ${voterUsername} đã biểu quyết bỏ qua bài hát (${voteCount}/${requiredVotes} phiếu).`,
+        text: `${voterUsername} đã biểu quyết bỏ qua bài hát (${voteCount}/${requiredVotes} phiếu).`,
         isError: false
       }
     });
 
-    addSystemMessage(`🗳️ ${voterUsername} đã biểu quyết bỏ qua bài hát (${voteCount}/${requiredVotes} phiếu).`);
+    addSystemMessage(`${voterUsername} đã biểu quyết bỏ qua bài hát (${voteCount}/${requiredVotes} phiếu).`);
 
     if (voteCount >= requiredVotes) {
       skipVotesRef.current.clear();
       skipVoteItemIdRef.current = null;
 
-      broadcastSystemMessage(`⏭️ Đã đủ ${voteCount}/${requiredVotes} phiếu. Bỏ qua bài hiện tại.`);
+      broadcastSystemMessage(`Đã đủ ${voteCount}/${requiredVotes} phiếu. Bỏ qua bài hiện tại.`);
       playNextSong();
     }
   };
@@ -391,7 +393,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
           body: JSON.stringify({ roomId })
         });
         const data = await response.json();
-        
+
         if (response.ok && data.requiresPassword) {
           setAuthStatus('requires_password');
         } else {
@@ -480,7 +482,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
             setQueue([]);
             setIsPlaying(false);
             setDbHostClientId(clientIdRef.current);
-            addSystemMessage('👑 Bạn đã khởi tạo phòng và trở thành Chủ phòng!');
+            addSystemMessage('Bạn đã khởi tạo phòng và trở thành Chủ phòng.');
           }
         } else {
           const rawName = (room as any).name || '';
@@ -522,7 +524,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   useEffect(() => {
     if (authStatus !== 'authenticated') return;
     if (!lobbyChannelRef.current || !username) return;
-    
+
     let hasPassword = false;
     try {
       const stored = sessionStorage.getItem(`yt_room_config_${roomId}`);
@@ -552,7 +554,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   useEffect(() => {
     if (!channelRef.current || !username) return;
     const me = getCurrentUser(usersRef.current);
-    
+
     try {
       channelRef.current?.track?.({
         clientId: clientIdRef.current,
@@ -569,7 +571,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
 
   const handleSendMessage = (text: string) => {
     if (!channelRef.current) return;
-    
+
     const messageId = generateId();
     const msgPayload = {
       id: messageId,
@@ -610,98 +612,46 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   };
 
   const handleManualSync = () => {
-    if (!channelRef.current) return;
-    
-    const activeUsers = usersRef.current;
-    const host = activeUsers.find(u => u.isHost);
-    
-    let amIHost = false;
-    if (host) {
-      amIHost = host.clientId === clientIdRef.current;
-    } else if (activeUsers.length > 0) {
-      const oldestUser = [...activeUsers].sort((a, b) => 
-        new Date(a.joinedAt || 0).getTime() - new Date(b.joinedAt || 0).getTime()
-      )[0];
-      amIHost = oldestUser?.clientId === clientIdRef.current;
+    const channel = channelRef.current;
+    if (!channel) {
+      showToast('Kết nối phòng chưa sẵn sàng. Vui lòng thử lại sau giây lát.');
+      return;
     }
 
     hasReceivedInitialSyncRef.current = false;
 
-    if (amIHost) {
-      channelRef.current.send({
+    if (getIsCurrentHost()) {
+      const currentTime = playerTimeRef.current;
+      setSeekTime(currentTime);
+      setPlayerReloadToken((token) => token + 1);
+      setTimeout(() => setSeekTime(null), 100);
+      channel.send({
         type: 'broadcast',
         event: 'sync_state',
         payload: {
           queue: queueRef.current,
           isPlaying: isPlayingRef.current,
-          currentTime: playerTimeRef.current,
+          currentTime,
           sentAt: Date.now(),
           targetRef: 'all',
           isForced: true,
           hostClientId: dbHostClientIdRef.current
         }
       });
-      showToast('🔄 Đã đồng bộ nhạc cho toàn phòng!');
+      showToast('Đã đồng bộ nhạc cho toàn phòng!');
     } else {
-      channelRef.current.send({
+      channel.send({
         type: 'broadcast',
         event: 'request_sync',
-        payload: { 
+        payload: {
           requesterId: clientIdRef.current,
           requesterRef: localRefIdRef.current || 'new_tab',
           isForced: true
         }
       });
-      addSystemMessage('🔄 Đang gửi yêu cầu đồng bộ lại với chủ phòng...');
-      showToast('🔄 Đang đồng bộ lại nhạc...');
+      addSystemMessage('Đang gửi yêu cầu đồng bộ lại với chủ phòng...');
+      showToast('Đang đồng bộ lại nhạc...');
     }
-  };
-
-
-
-  const handleStartTour = () => {
-    import('intro.js').then(({ default: intro }) => {
-      intro()
-        .setOptions({
-          steps: [
-            {
-              element: '.room-header-branding',
-              intro: 'Chào mừng bạn đến với phòng nhạc YouTube Together! Đây là tên phòng và ID phòng.',
-              position: 'bottom'
-            },
-            {
-              element: '.room-header-search',
-              intro: 'Bạn có thể tìm kiếm video YouTube hoặc dán liên kết video/playlist trực tiếp ở đây để thêm vào hàng đợi.',
-              position: 'bottom'
-            },
-            {
-              element: '.room-nav-buttons',
-              intro: 'Các nút chức năng: Đổi giao diện Sáng/Tối, Đồng bộ lại nhạc, Chế độ rạp hát, Mời bạn bè và Rời phòng.',
-              position: 'bottom'
-            },
-            {
-              element: '.room-left-column',
-              intro: 'Cột bên trái hiển thị Danh sách thành viên trực tuyến đang có mặt trong phòng.',
-              position: 'right'
-            },
-            {
-              element: '.room-middle-column',
-              intro: 'Khu vực trung tâm chứa Đài phát nhạc (YouTube Video Player) và Hàng đợi bài hát (Queue).',
-              position: 'bottom'
-            },
-            {
-              element: '.room-right-column',
-              intro: 'Cột bên phải là Khung chat và các Lệnh để bạn tương tác, bày tỏ cảm xúc với mọi người.',
-              position: 'left'
-            }
-          ],
-          nextLabel: 'Tiếp tục →',
-          prevLabel: '← Quay lại',
-          doneLabel: 'Hoàn tất',
-          dontShowAgain: true
-        })
-        .start();
-    }).catch(err => console.error('Failed to load intro.js:', err));
   };
 
   // ĐỒNG BỘ TRÌNH PHÁT
@@ -716,27 +666,26 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   const handleVideoEnded = () => {
     if (!channelRef.current) return;
     const me = getCurrentUser(usersRef.current);
-    const currentVideo = queueRef.current.length > 0 ? queueRef.current[0] : null;
-    const currentItemId = currentVideo ? currentVideo.id : null;
-    if (!currentItemId) return;
+    const activeVideo = queueRef.current.length > 0 ? queueRef.current[0] : null;
+    const activeItemId = activeVideo ? activeVideo.id : null;
+    if (!activeItemId) return;
 
-    if (finishedItemIdRef.current === currentItemId) return;
-    finishedItemIdRef.current = currentItemId;
+    if (finishedItemIdRef.current === activeItemId) return;
+    finishedItemIdRef.current = activeItemId;
 
     const activeUsers = usersRef.current;
     const isCurrentHost = activeUsers.find(u => u.clientId === clientIdRef.current)?.isHost;
-    
+
     if (activeUsers.length <= 1) {
       playNextSong();
       return;
     }
 
-    // FIX: Giảm timeout ghost user xuống 5s cho Host và 8s cho Client
     const timeoutMs = isCurrentHost ? 5000 : 8000;
-    
+
     setTimeout(() => {
-      if (finishedItemIdRef.current === currentItemId && queueRef.current.length > 0 && queueRef.current[0].id === currentItemId) {
-        console.log(`[Auto-Next Fallback] Kích hoạt chuyển bài (Sau ${timeoutMs/1000}s chờ).`);
+      if (finishedItemIdRef.current === activeItemId && queueRef.current.length > 0 && queueRef.current[0].id === activeItemId) {
+        console.log(`[Auto-Next Fallback] Kích hoạt chuyển bài (Sau ${timeoutMs / 1000}s chờ).`);
         playNextSong();
       }
     }, timeoutMs);
@@ -748,35 +697,61 @@ export default function RoomClient({ roomId }: RoomClientProps) {
       joinedAt: me ? me.joinedAt : new Date().toISOString(),
       isHost: me ? me.isHost || false : false,
       videoFinished: true,
-      finishedItemId: currentItemId,
+      finishedItemId: activeItemId,
       votedToSkip: me ? me.votedToSkip || false : false
     }).catch((err: any) => console.warn('Track finishedItemId error:', err));
-    
-    addSystemMessage('⌛ Bạn đã nghe xong. Đang đợi các thành viên khác...');
-    showToast('⌛ Đang đợi các thành viên khác...');
+
+    addSystemMessage('Bạn đã nghe xong. Đang đợi các thành viên khác...');
+    showToast('Đang đợi các thành viên khác...');
   };
 
-  const handleLocalSeek = async (time: number) => {
+  const handleLocalSeek = (time: number) => {
     const isCurrentHost = getIsCurrentHost();
-    if (!isCurrentHost) return;
-    
+    if (!isCurrentHost || !Number.isFinite(time)) return;
+
     playerTimeRef.current = time;
-    if (isSupabaseConfigured) {
-      await updateRoomInDb({ seek_time: time });
-    }
-    
+    setSeekTime(time);
+    setTimeout(() => setSeekTime(null), 100);
+
     if (channelRef.current) {
       channelRef.current.send({
         type: 'broadcast',
         event: 'playback_state',
         payload: {
-          isPlaying: isPlaying,
+          isPlaying: isPlayingRef.current,
           seekTime: time,
           sentAt: Date.now()
         }
       });
     }
-    broadcastSystemMessage(`⏩ ${username} đã tua nhạc tới mốc ${Math.floor(time)} giây.`);
+    if (isSupabaseConfigured) {
+      void updateRoomInDb({ seek_time: time });
+    }
+    broadcastSystemMessage(`${username} đã tua nhạc tới mốc ${Math.floor(time)} giây.`);
+  };
+
+  const handleFrameTogglePlayback = () => {
+    if (!getIsCurrentHost() || queueRef.current.length === 0 || !channelRef.current) return;
+
+    const nextIsPlaying = !isPlayingRef.current;
+    const currentTime = playerTimeRef.current;
+    setIsPlaying(nextIsPlaying);
+    setSeekTime(currentTime);
+    setTimeout(() => setSeekTime(null), 100);
+
+    channelRef.current.send({
+      type: 'broadcast',
+      event: 'playback_state',
+      payload: { isPlaying: nextIsPlaying, seekTime: currentTime, sentAt: Date.now() }
+    });
+
+    if (isSupabaseConfigured) {
+      void updateRoomInDb({ is_playing: nextIsPlaying, seek_time: currentTime });
+    }
+
+    broadcastSystemMessage(
+      nextIsPlaying ? `${username} đã tiếp tục phát nhạc.` : `${username} đã tạm dừng nhạc.`
+    );
   };
 
   const handleCopyLink = () => {
@@ -807,7 +782,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
       setNameInput(storedName);
     }
     setHasLoadedName(true);
-    
+
     const randomColor = AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)];
     setColor(randomColor);
 
@@ -828,23 +803,22 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     if (currentVideo && currentVideo.title) {
-      const statusIcon = isPlaying ? '▶️' : '⏸️';
-      document.title = `${statusIcon} ${currentVideo.title} | YouTube Together`;
+      const statusLabel = isPlaying ? 'Đang phát' : 'Tạm dừng';
+      document.title = `${statusLabel}: ${currentVideo.title} | Muzik`;
     } else {
-      document.title = 'YouTube Together';
+      document.title = `${roomName} | Muzik`;
     }
-  }, [currentVideo, isPlaying]);
+  }, [currentVideo, isPlaying, roomName]);
 
   // Lắng nghe phím tắt toàn cục (L: tắt đèn, T: rạp hát, Esc: bật lại đèn)
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Bỏ qua nếu đang gõ chữ trong ô input, textarea hoặc contenteditable
       const activeEl = document.activeElement;
       if (activeEl && (
-        activeEl.tagName === 'INPUT' || 
-        activeEl.tagName === 'TEXTAREA' || 
+        activeEl.tagName === 'INPUT' ||
+        activeEl.tagName === 'TEXTAREA' ||
         activeEl.getAttribute('contenteditable') === 'true'
       )) {
         return;
@@ -873,470 +847,495 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   // 1. Màn hình Loading
   if (authStatus === 'checking' || !hasLoadedName) {
     return (
-      <div className="h-[100dvh] w-full flex flex-col items-center justify-center relative overflow-hidden bg-[#080810]">
-        <div className="w-16 h-16 rounded-full border-4 border-purple-500/30 border-t-purple-500 animate-spin mb-4"></div>
-        <h2 className="text-white font-bold text-xl mb-2">Đang tải dữ liệu phòng...</h2>
-        <p className="text-neutral-400 text-sm">Vui lòng chờ trong giây lát</p>
-      </div>
+      <main className="min-h-dvh w-full bg-canvas text-ink-primary flex flex-col items-center justify-center px-4">
+        <div className="w-12 h-12 rounded-full border-4 border-line-strong border-t-accent animate-spin mb-4" aria-hidden="true" />
+        <h1 className="text-ink-primary font-semibold text-lg mb-1">Đang tải dữ liệu phòng...</h1>
+        <p className="text-ink-secondary text-sm">Vui lòng chờ trong giây lát</p>
+      </main>
     );
   }
 
   // 2. Màn hình Mật khẩu
   if (authStatus === 'requires_password') {
     return (
-      <div className="h-[100dvh] w-full flex flex-col items-center justify-center relative overflow-hidden bg-[#080810]">
-        <div className="glass-card p-8 rounded-2xl w-full max-w-sm flex flex-col items-center animate-fade-in text-center border border-purple-500/20 shadow-[0_0_50px_rgba(139,92,246,0.1)]">
-          <div className="w-16 h-16 rounded-full bg-purple-500/10 flex items-center justify-center mb-4 text-purple-400">
-            <LogOut size={28} className="transform -rotate-90" />
+      <main className="min-h-dvh w-full bg-canvas text-ink-primary flex flex-col items-center justify-center px-4 py-8">
+        <div className="w-full max-w-sm rounded-2xl bg-surface border border-line-subtle p-7 shadow-lg text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent border border-line-subtle">
+            <Lock size={24} aria-hidden="true" />
           </div>
-          <h2 className="text-white font-bold text-2xl mb-2">Phòng Có Mật Khẩu</h2>
-          <p className="text-neutral-400 text-sm mb-6">Bạn cần nhập {!username ? 'tên và ' : ''}mật khẩu để vào phòng này</p>
-          
-          <form onSubmit={handlePasswordSubmit} className="w-full flex flex-col gap-4">
+          <h1 className="text-ink-primary font-bold text-xl mb-1.5">Phòng có mật khẩu</h1>
+          <p className="text-ink-secondary text-sm mb-6">
+            Nhập {!username ? 'tên hiển thị và ' : ''}mật khẩu để tham gia phòng <span className="font-mono text-ink-primary">{roomId}</span>
+          </p>
+
+          <form onSubmit={handlePasswordSubmit} className="w-full flex flex-col gap-4 text-left">
             {!username && (
-              <div className="flex flex-col text-left gap-1.5">
-                <label className="text-xs font-semibold text-neutral-400">Tên hiển thị</label>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="gate-username" className="text-xs font-semibold text-ink-secondary">
+                  Tên hiển thị
+                </label>
                 <input
+                  id="gate-username"
                   type="text"
                   placeholder="Nhập tên của bạn..."
                   value={nameInput}
                   onChange={e => setNameInput(e.target.value)}
-                  className="glass-input py-3 px-4 rounded-xl text-white text-base focus:ring-2 focus:ring-purple-500/50"
+                  className="h-11 w-full rounded-xl bg-elevated border border-line-subtle px-3.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
                   maxLength={20}
                   autoFocus
                 />
               </div>
             )}
-            <div className="flex flex-col text-left gap-1.5">
-              <label className="text-xs font-semibold text-neutral-400">Mật khẩu phòng</label>
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="gate-password" className="text-xs font-semibold text-ink-secondary">
+                Mật khẩu phòng
+              </label>
               <input
+                id="gate-password"
                 type="password"
                 placeholder="Nhập mật khẩu..."
                 value={passwordInput}
                 onChange={e => setPasswordInput(e.target.value)}
-                className="glass-input py-3 px-4 rounded-xl text-white text-base focus:ring-2 focus:ring-purple-500/50"
+                className="h-11 w-full rounded-xl bg-elevated border border-line-subtle px-3.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
                 autoFocus={!!username}
               />
               {passwordError && (
-                <span className="text-rose-400 text-xs font-semibold px-1">{passwordError}</span>
+                <p role="alert" className="text-status-danger text-xs font-medium mt-0.5">
+                  {passwordError}
+                </p>
               )}
             </div>
-            <button type="submit" className="glass-btn w-full py-3 rounded-xl mt-2">
-              Vào Phòng
+            <button
+              type="submit"
+              className="h-11 w-full rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-semibold text-sm transition-colors mt-1"
+            >
+              Vào phòng
             </button>
-            <button type="button" onClick={() => router.push('/')} className="glass-btn glass-btn-secondary w-full py-3 rounded-xl mt-1">
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="h-11 w-full rounded-xl bg-elevated hover:bg-subtle border border-line-subtle text-ink-primary font-medium text-sm transition-colors"
+            >
               Quay lại Sảnh
             </button>
           </form>
         </div>
-      </div>
+      </main>
     );
   }
 
   // 3. Màn hình Nhập tên
   if (!username) {
     return (
-      <div className="h-[100dvh] w-full flex flex-col items-center justify-center relative overflow-hidden bg-[#080810]">
-        <div className="glass-card p-8 rounded-2xl w-full max-w-sm flex flex-col items-center animate-fade-in text-center border border-purple-500/20 shadow-[0_0_50px_rgba(139,92,246,0.1)] z-10">
-          <div className="w-16 h-16 rounded-full bg-purple-500/10 flex items-center justify-center mb-4 text-purple-400">
-            <Headphones size={28} />
+      <main className="min-h-dvh w-full bg-canvas text-ink-primary flex flex-col items-center justify-center px-4 py-8">
+        <div className="w-full max-w-sm rounded-2xl bg-surface border border-line-subtle p-7 shadow-lg text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-soft text-accent border border-line-subtle">
+            <Headphones size={24} aria-hidden="true" />
           </div>
-          <h2 className="text-white font-bold text-2xl mb-2">Vào Phòng</h2>
-          <p className="text-neutral-400 text-sm mb-6">Nhập tên hiển thị của bạn</p>
-          
-          <form onSubmit={(e) => { 
-            e.preventDefault(); 
-            const name = nameInput.trim();
-            if (name) { 
-              setUsername(name); 
-              setHasLoadedName(true); 
-              localStorage.setItem('yt_together_username', name);
-            } 
-          }} className="w-full flex flex-col gap-4">
-            <input
-              type="text"
-              placeholder="Tên của bạn..."
-              value={nameInput}
-              onChange={e => setNameInput(e.target.value)}
-              className="glass-input py-3 px-4 rounded-xl text-white text-base focus:ring-2 focus:ring-purple-500/50 text-center"
-              autoFocus
-              maxLength={20}
-            />
-            
-            <div className="flex flex-wrap gap-2 justify-center mt-2 mb-4">
-              {AVATAR_COLORS.map(c => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setColor(c)}
-                  className={`w-8 h-8 rounded-full transition-transform ${color === c ? 'scale-125 ring-2 ring-white' : 'hover:scale-110 opacity-70'}`}
-                  style={{ backgroundColor: c }}
-                />
-              ))}
+          <h1 className="text-ink-primary font-bold text-xl mb-1.5">Vào phòng nghe nhạc</h1>
+          <p className="text-ink-secondary text-sm mb-6">
+            Chọn tên hiển thị và màu nhận diện cho phòng <span className="font-mono text-ink-primary">{roomId}</span>
+          </p>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const name = nameInput.trim();
+              if (name) {
+                setUsername(name);
+                setHasLoadedName(true);
+                localStorage.setItem('yt_together_username', name);
+              }
+            }}
+            className="w-full flex flex-col gap-4"
+          >
+            <div className="flex flex-col gap-1.5 text-left">
+              <label htmlFor="join-username" className="text-xs font-semibold text-ink-secondary">
+                Tên hiển thị
+              </label>
+              <input
+                id="join-username"
+                type="text"
+                placeholder="Tên của bạn..."
+                value={nameInput}
+                onChange={e => setNameInput(e.target.value)}
+                className="h-11 w-full rounded-xl bg-elevated border border-line-subtle px-3.5 text-sm text-ink-primary placeholder:text-ink-muted focus:border-accent focus:outline-none"
+                autoFocus
+                maxLength={20}
+              />
             </div>
 
-            <button type="submit" disabled={!nameInput.trim()} className="glass-btn w-full py-3 rounded-xl mt-2 disabled:opacity-50 disabled:cursor-not-allowed">
-              Tham Gia
+            <div className="flex flex-col gap-2">
+              <span className="text-xs font-semibold text-ink-secondary text-left">Màu nhận diện</span>
+              <div className="flex flex-wrap gap-2.5 justify-center py-1" role="group" aria-label="Chọn màu nhận diện">
+                {AVATAR_COLORS.map(c => {
+                  const selected = color === c;
+                  return (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setColor(c)}
+                      aria-label={`Chọn màu ${c}`}
+                      aria-pressed={selected}
+                      className={`w-9 h-9 rounded-full transition-transform ${
+                        selected ? 'scale-110 ring-2 ring-accent ring-offset-2 ring-offset-surface' : 'opacity-75 hover:opacity-100 hover:scale-105'
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={!nameInput.trim()}
+              className="h-11 w-full rounded-xl bg-accent hover:bg-accent-hover text-accent-fg font-semibold text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed mt-1"
+            >
+              Tham gia phòng
             </button>
-            <button type="button" onClick={() => router.push('/')} className="glass-btn glass-btn-secondary w-full py-3 rounded-xl mt-1">
+            <button
+              type="button"
+              onClick={() => router.push('/')}
+              className="h-11 w-full rounded-xl bg-elevated hover:bg-subtle border border-line-subtle text-ink-primary font-medium text-sm transition-colors"
+            >
               Quay lại Sảnh
             </button>
           </form>
         </div>
-      </div>
+      </main>
     );
   }
 
   const isCurrentHost = users.find(u => u.presence_ref === localRefId)?.isHost;
+  const visibleAvatars = displayUsers.slice(0, 4);
+  const extraUsersCount = Math.max(0, displayUsers.length - 4);
+
+  const openUsersPanel = () => {
+    setDockTab('users');
+    setMobileTab('users');
+  };
 
   return (
-    <div className={`h-dvh max-h-dvh w-full mx-auto p-4 flex flex-col gap-4 overflow-hidden relative z-0 transition-colors duration-500 ${
-      isLightsOff ? 'bg-black !p-0 lights-off-active !max-w-none' : 'max-w-[1600px]'
-    } ${isTheaterMode ? 'theater-active' : ''}`}>
-      
-      {/* CSS Styles cho hiệu ứng chuyển đổi mượt mà */}
-      <style dangerouslySetInnerHTML={{
-        __html: `
-        .workspace-container {
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-        }
-        @media (min-width: 1024px) {
-          .workspace-container {
-            flex-direction: row;
-          }
-        }
+    <div
+      className={`min-h-dvh lg:h-dvh lg:overflow-hidden w-full flex flex-col transition-colors duration-300 ${
+        isLightsOff ? 'bg-[#070708]' : 'bg-canvas'
+      }`}
+    >
+      {/* HEADER (Hidden cleanly during Lights Off) */}
+      {!isLightsOff && (
+        <header className="shrink-0 bg-surface border-b border-line-subtle px-3 sm:px-5 py-2.5 z-40">
+          <div className="max-w-[1600px] mx-auto flex flex-wrap lg:flex-nowrap items-center justify-between gap-3">
+            {/* Room Branding + Mini Online Avatars */}
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-accent-soft text-accent border border-line-subtle flex items-center justify-center shrink-0">
+                <Disc size={20} className={isPlaying ? 'animate-spin-slow' : ''} aria-hidden="true" />
+              </div>
 
-        /* Hiệu ứng chuyển động cho 2 cột bên */
-        .sidebar-left, .sidebar-right {
-          width: 100%;
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-          opacity: 1;
-          max-height: 1000px;
-          overflow: hidden;
-        }
-        @media (min-width: 1024px) {
-          .sidebar-left, .sidebar-right {
-            width: 25%;
-            max-height: none;
-          }
-        }
+              <div className="min-w-0 flex flex-col">
+                <div className="flex items-center gap-2 min-w-0">
+                  <h1 className="text-base sm:text-lg font-bold tracking-tight text-ink-primary truncate max-w-[170px] sm:max-w-[260px]">
+                    {roomName}
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={handleCopyLink}
+                    title="Sao chép liên kết phòng"
+                    aria-label={`Mã phòng ${roomId}, bấm để sao chép liên kết`}
+                    className="shrink-0 font-mono text-xs bg-elevated hover:bg-subtle border border-line-subtle rounded-md px-2 py-0.5 text-ink-secondary transition-colors"
+                  >
+                    {roomId}
+                  </button>
+                </div>
+              </div>
 
-        /* Ẩn các cột khi tắt đèn */
-        .lights-off-active .sidebar-left,
-        .lights-off-active .sidebar-right {
-          opacity: 0 !important;
-          width: 0% !important;
-          max-height: 0px !important;
-          margin: 0 !important;
-          padding: 0 !important;
-          pointer-events: none;
-        }
-
-        /* Ẩn cột trái khi ở chế độ rạp hát */
-        @media (min-width: 1024px) {
-          .theater-active .sidebar-left {
-            opacity: 0 !important;
-            width: 0% !important;
-            pointer-events: none;
-            margin: 0 !important;
-            padding: 0 !important;
-          }
-        }
-
-        /* Cột chính ở giữa */
-        .main-column {
-          flex: 1;
-          min-width: 0;
-          display: flex;
-          flex-direction: column;
-          gap: 16px;
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-        }
-
-        /* Co giãn Queue nhạc */
-        .queue-container {
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-          max-height: 600px;
-          opacity: 1;
-          overflow: hidden;
-        }
-        .lights-off-active .queue-container {
-          max-height: 0px !important;
-          opacity: 0 !important;
-          margin: 0 !important;
-          padding: 0 !important;
-          pointer-events: none;
-        }
-
-        /* Ẩn header mượt mà bằng cách trượt lên */
-        .header-container {
-          position: relative;
-          z-index: 50; /* Đảm bảo ô tìm kiếm nổi lên trên các thành phần khác */
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-          max-height: 200px;
-          opacity: 1;
-          transform: translateY(0);
-        }
-        .lights-off-active .header-container {
-          max-height: 0px !important;
-          opacity: 0 !important;
-          transform: translateY(-80px) !important;
-          margin: 0 !important;
-          padding: 0 !important;
-          pointer-events: none;
-        }
-
-        /* Tối ưu hóa kích thước màn hình YouTube */
-        .player-card-wrapper {
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-          height: clamp(200px, 42vh, 480px);
-          width: 100%;
-        }
-        @media (min-width: 1024px) {
-          .theater-active .player-card-wrapper {
-            height: clamp(300px, 60vh, 600px);
-          }
-          .lights-off-active .player-card-wrapper {
-            height: 96dvh; /* Chiếm 96% chiều cao màn hình khi tắt đèn */
-          }
-        }
-        @media (max-width: 1023px) {
-          .lights-off-active .player-card-wrapper {
-            height: 90dvh; /* Cho mobile */
-          }
-        }
-
-        /* Card bọc trình phát khi tắt đèn */
-        .player-card-container {
-          transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
-          width: 100%;
-        }
-        .lights-off-active .player-card-container {
-          max-width: 98vw !important; /* To sát viền trình duyệt */
-          background: transparent !important;
-          border: none !important;
-          box-shadow: none !important;
-          padding: 0 !important;
-          margin: 0 auto;
-        }
-
-        /* Style lại Intro.js sang giao diện tối đồng bộ */
-        .introjs-tooltip {
-          background-color: rgba(20, 20, 30, 0.95) !important;
-          backdrop-filter: blur(12px) !important;
-          border: 1px solid rgba(139, 92, 246, 0.3) !important;
-          box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5), 0 0 20px rgba(139, 92, 246, 0.1) !important;
-          color: #ffffff !important;
-          border-radius: 16px !important;
-          font-family: inherit !important;
-          padding: 20px !important;
-        }
-
-        .introjs-tooltiptext {
-          color: #e5e5e5 !important;
-          font-size: 14px !important;
-          line-height: 1.6 !important;
-        }
-
-        .introjs-arrow.top {
-          border-bottom-color: rgba(20, 20, 30, 0.95) !important;
-        }
-        .introjs-arrow.bottom {
-          border-top-color: rgba(20, 20, 30, 0.95) !important;
-        }
-        .introjs-arrow.left {
-          border-right-color: rgba(20, 20, 30, 0.95) !important;
-        }
-        .introjs-arrow.right {
-          border-left-color: rgba(20, 20, 30, 0.95) !important;
-        }
-
-        /* Nút điều hướng */
-        .introjs-button {
-          background: rgba(255, 255, 255, 0.08) !important;
-          border: 1px solid rgba(255, 255, 255, 0.1) !important;
-          color: #ffffff !important;
-          text-shadow: none !important;
-          border-radius: 8px !important;
-          font-weight: 600 !important;
-          font-size: 13px !important;
-          padding: 8px 16px !important;
-          transition: all 0.2s ease !important;
-        }
-        .introjs-button:hover {
-          background: rgba(168, 85, 247, 0.2) !important;
-          border-color: rgba(168, 85, 247, 0.5) !important;
-          color: #c084fc !important;
-        }
-        
-        /* Nút Bỏ qua / Skip */
-        .introjs-skipbutton {
-          color: rgba(255, 255, 255, 0.4) !important;
-          font-size: 18px !important;
-        }
-        .introjs-skipbutton:hover {
-          color: #ff4a4a !important;
-        }
-
-        /* Checkbox Don't show this again */
-        .introjs-dontshowagain {
-          color: rgba(255, 255, 255, 0.6) !important;
-          font-size: 13px !important;
-          margin-top: 12px !important;
-        }
-        .introjs-dontshowagain input[type="checkbox"] {
-          accent-color: #a855f7 !important;
-          margin-right: 6px !important;
-        }
-
-        /* Bullets phân trang */
-        .introjs-bullets ul li a {
-          background: rgba(255, 255, 255, 0.2) !important;
-        }
-        .introjs-bullets ul li a.active {
-          background: #a855f7 !important;
-          box-shadow: 0 0 8px #a855f7 !important;
-        }
-      `}} />
-
-      
-      {/* HEADER */}
-      <div className="header-container shrink-0">
-        <Card className="flex flex-col sm:flex-row items-center justify-between p-4 gap-4 shrink-0 flex-wrap overflow-visible z-50 bg-content1/50 border-none shadow-lg">
-          <div className="flex items-center gap-4 room-header-branding">
-            <div className="w-12 h-12 rounded-xl bg-secondary/20 flex items-center justify-center text-secondary shadow-md">
-              <Disc size={24} className="animate-spin-slow text-secondary" />
+              {/* Stacked Mini Avatars */}
+              {displayUsers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={openUsersPanel}
+                  title="Xem danh sách thành viên trực tuyến"
+                  aria-label={`Xem ${displayUsers.length} người đang trực tuyến`}
+                  className="hidden sm:flex items-center pl-2 ml-1 border-l border-line-subtle rounded-lg px-2 py-1 hover:bg-elevated transition-colors"
+                >
+                  <div className="flex items-center">
+                    {visibleAvatars.map((u) => (
+                      <span
+                        key={u.presence_ref}
+                        className="w-7 h-7 rounded-full border-2 border-surface text-xs font-bold flex items-center justify-center text-ink-primary -ml-2 first:ml-0"
+                        style={{ backgroundColor: `${u.color}40`, borderColor: u.color }}
+                      >
+                        {u.username.charAt(0).toUpperCase()}
+                      </span>
+                    ))}
+                    {extraUsersCount > 0 && (
+                      <span className="w-7 h-7 rounded-full border-2 border-surface bg-subtle text-ink-primary text-xs font-semibold flex items-center justify-center -ml-2 tabular-nums">
+                        +{extraUsersCount}
+                      </span>
+                    )}
+                  </div>
+                </button>
+              )}
             </div>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight flex items-center gap-3">
-                {roomName}
-                <Chip size="sm" color="primary" variant="flat" className="font-mono uppercase tracking-widest">
-                  ID: {roomId}
-                </Chip>
-              </h1>
+
+            {/* Search Bar */}
+            <div className="order-last lg:order-none w-full lg:flex-1 lg:max-w-md">
+              <SearchUI onAddVideo={handleAddVideo} />
+            </div>
+
+            {/* Desktop Toolbar */}
+            <div className="hidden md:flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleManualSync}
+                aria-label="Đồng bộ lại"
+                title="Đồng bộ lại"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-elevated hover:bg-subtle border border-line-subtle text-ink-secondary hover:text-ink-primary transition-colors"
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsTheaterMode(prev => !prev)}
+                aria-label="Chế độ rạp hát (T)"
+                aria-pressed={isTheaterMode}
+                title="Chế độ rạp hát (T)"
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                  isTheaterMode
+                    ? 'bg-accent-soft border-accent/40 text-accent'
+                    : 'bg-elevated hover:bg-subtle border-line-subtle text-ink-secondary hover:text-ink-primary'
+                }`}
+              >
+                <MonitorPlay size={16} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsLightsOff(true)}
+                aria-label="Tắt đèn (L)"
+                title="Tắt đèn (L)"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-elevated hover:bg-subtle border border-line-subtle text-ink-secondary hover:text-ink-primary transition-colors"
+              >
+                <Lightbulb size={16} aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsVideoHidden(prev => !prev)}
+                aria-label={isVideoHidden ? 'Hiện video' : 'Ẩn video (Audio Only)'}
+                aria-pressed={isVideoHidden}
+                title={isVideoHidden ? 'Hiện video' : 'Ẩn video'}
+                className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-colors ${
+                  isVideoHidden
+                    ? 'bg-status-danger/15 border-status-danger/30 text-status-danger'
+                    : 'bg-elevated hover:bg-subtle border-line-subtle text-ink-secondary hover:text-ink-primary'
+                }`}
+              >
+                {isVideoHidden ? <VideoOff size={16} aria-hidden="true" /> : <Video size={16} aria-hidden="true" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
+                title={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-elevated hover:bg-subtle border border-line-subtle text-ink-secondary hover:text-ink-primary transition-colors"
+              >
+                {theme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="flex h-9 items-center gap-1.5 rounded-xl bg-accent-soft hover:bg-accent text-accent hover:text-accent-fg border border-accent/25 px-3 text-xs font-semibold transition-colors"
+              >
+                <Share2 size={14} aria-hidden="true" />
+                <span>Mời bạn bè</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleLeaveRoom}
+                className="flex h-9 items-center gap-1.5 rounded-xl bg-status-danger/10 hover:bg-status-danger/20 text-status-danger border border-status-danger/25 px-3 text-xs font-semibold transition-colors"
+              >
+                <LogOut size={14} aria-hidden="true" />
+                <span>Rời phòng</span>
+              </button>
+            </div>
+
+            {/* Mobile Toolbar + Overflow Menu */}
+            <div className="flex md:hidden items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={theme === 'dark' ? 'Chuyển sang nền sáng' : 'Chuyển sang nền tối'}
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-elevated border border-line-subtle text-ink-secondary hover:text-ink-primary transition-colors"
+              >
+                {theme === 'dark' ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}
+              </button>
+
+              <div className="relative" ref={mobileMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(prev => !prev)}
+                  aria-label="Tùy chọn phòng"
+                  aria-expanded={mobileMenuOpen}
+                  aria-haspopup="menu"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-elevated border border-line-subtle text-ink-primary transition-colors"
+                >
+                  <MoreVertical size={18} aria-hidden="true" />
+                </button>
+
+                {mobileMenuOpen && (
+                  <div
+                    role="menu"
+                    aria-label="Tùy chọn phòng"
+                    className="absolute right-0 top-full mt-2 w-56 rounded-xl bg-surface border border-line-strong shadow-xl py-1.5 z-50"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        handleManualSync();
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-ink-primary hover:bg-elevated transition-colors text-left"
+                    >
+                      <RefreshCw size={16} className="text-ink-secondary" aria-hidden="true" />
+                      <span>Đồng bộ lại</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setIsTheaterMode(prev => !prev);
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-ink-primary hover:bg-elevated transition-colors text-left"
+                    >
+                      <MonitorPlay size={16} className="text-ink-secondary" aria-hidden="true" />
+                      <span>{isTheaterMode ? 'Thoát chế độ rạp hát' : 'Chế độ rạp hát'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setIsLightsOff(true);
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-ink-primary hover:bg-elevated transition-colors text-left"
+                    >
+                      <Lightbulb size={16} className="text-ink-secondary" aria-hidden="true" />
+                      <span>Tắt đèn</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        setIsVideoHidden(prev => !prev);
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-ink-primary hover:bg-elevated transition-colors text-left"
+                    >
+                      {isVideoHidden ? (
+                        <Video size={16} className="text-ink-secondary" aria-hidden="true" />
+                      ) : (
+                        <VideoOff size={16} className="text-ink-secondary" aria-hidden="true" />
+                      )}
+                      <span>{isVideoHidden ? 'Hiện video' : 'Ẩn video'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        handleCopyLink();
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-ink-primary hover:bg-elevated transition-colors text-left"
+                    >
+                      <Share2 size={16} className="text-ink-secondary" aria-hidden="true" />
+                      <span>Sao chép link mời</span>
+                    </button>
+
+                    <div className="my-1 border-t border-line-subtle" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void handleLeaveRoom();
+                      }}
+                      className="flex w-full min-h-[44px] items-center gap-3 px-4 text-sm text-status-danger hover:bg-status-danger/10 transition-colors text-left font-medium"
+                    >
+                      <LogOut size={16} aria-hidden="true" />
+                      <span>Rời phòng</span>
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
+        </header>
+      )}
 
-          {/* Search Bar in Header */}
-          <div className="flex-1 w-full sm:w-auto max-w-2xl mt-2 sm:mt-0 order-last sm:order-none room-header-search">
-            <SearchUI onAddVideo={handleAddVideo} />
-          </div>
-
-          {/* TOOLBAR BUTTONS - DESKTOP */}
-          <div className="hidden md:flex items-center gap-3 room-nav-buttons">
-            <Button isIconOnly size="sm" variant="flat" color="secondary" onPress={toggleTheme} title={theme === 'dark' ? 'Chuyển sang nền Sáng' : 'Chuyển sang nền Tối'}>
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </Button>
-
-            <Button isIconOnly size="sm" variant="flat" onPress={handleManualSync} title="Đồng bộ lại">
-              <RefreshCw size={16} />
-            </Button>
-            
-            <Button isIconOnly size="sm" variant="flat" onPress={() => setIsTheaterMode(!isTheaterMode)} title="Chế độ rạp hát">
-              <MonitorPlay size={16} />
-            </Button>
-
-            <Button isIconOnly size="sm" variant="flat" onPress={() => setIsLightsOff(true)} title="Tắt đèn">
-              <Lightbulb size={16} />
-            </Button>
-
-            <Button isIconOnly size="sm" variant="flat" color={isVideoHidden ? "danger" : "default"} onPress={() => setIsVideoHidden(!isVideoHidden)} title={isVideoHidden ? "Hiện video" : "Ẩn video"}>
-              {isVideoHidden ? <VideoOff size={16} /> : <Video size={16} />}
-            </Button>
-
-            <Button isIconOnly size="sm" variant="flat" onPress={handleStartTour} title="Hướng dẫn sử dụng">
-              <HelpCircle size={16} />
-            </Button>
-
-            <Button size="sm" variant="flat" color="primary" onPress={handleCopyLink} startContent={<Share2 size={16} />}>
-              Mời Bạn Bè
-            </Button>
-            
-            <Button size="sm" variant="flat" color="danger" onPress={handleLeaveRoom} startContent={<LogOut size={16} />}>
-              Rời Phòng
-            </Button>
-          </div>
-
-          {/* MOBILE OVERFLOW MENU */}
-          <div className="flex md:hidden items-center gap-2">
-            <Button isIconOnly size="sm" variant="flat" color="secondary" onPress={toggleTheme}>
-              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
-            </Button>
-
-            <Dropdown>
-              <DropdownTrigger>
-                <Button isIconOnly size="sm" variant="flat">
-                  <MoreVertical size={16} />
-                </Button>
-              </DropdownTrigger>
-              <DropdownMenu variant="flat" color="secondary" aria-label="More Options" onAction={(key) => {
-                switch(key) {
-                  case "sync": handleManualSync(); break;
-                  case "theater": setIsTheaterMode(!isTheaterMode); break;
-                  case "lightsoff": setIsLightsOff(true); break;
-                  case "video": setIsVideoHidden(!isVideoHidden); break;
-                  case "help": handleStartTour(); break;
-                  case "invite": handleCopyLink(); break;
-                  case "leave": handleLeaveRoom(); break;
-                }
-              }}>
-                <DropdownItem key="theater" startContent={<MonitorPlay size={16} />}>Chế độ rạp hát</DropdownItem>
-                <DropdownItem key="lightsoff" startContent={<Lightbulb size={16} />}>Tắt đèn</DropdownItem>
-                <DropdownItem key="video" startContent={isVideoHidden ? <Video size={16} /> : <VideoOff size={16} />}>{isVideoHidden ? 'Hiện video' : 'Ẩn video'}</DropdownItem>
-                <DropdownItem key="help" startContent={<HelpCircle size={16} />}>Hướng dẫn sử dụng</DropdownItem>
-                <DropdownItem key="invite" startContent={<Share2 size={16} />}>Sao chép link mời</DropdownItem>
-                <DropdownItem key="leave" className="text-danger" color="danger" startContent={<LogOut size={16} />}>Rời phòng</DropdownItem>
-              </DropdownMenu>
-            </Dropdown>
-          </div>
-        </Card>
-      </div>
-
-      {/* Floating Button khi Tắt Đèn */}
-      <div 
-        className="fixed top-4 right-4 z-[999] transition-all duration-500 ease-in-out"
-        style={{
-          opacity: isLightsOff ? 1 : 0,
-          pointerEvents: isLightsOff ? 'auto' : 'none',
-          transform: isLightsOff ? 'scale(1)' : 'scale(0.8)'
-        }}
-      >
-        <Button 
-          size="sm" 
-          color="warning" 
-          variant="flat" 
-          onPress={() => setIsLightsOff(false)}
-          startContent={<Lightbulb size={16} />}
-          className="backdrop-blur-md bg-black/40 border border-white/10"
+      {/* Floating Exit Button when Lights Off */}
+      {isLightsOff && (
+        <button
+          type="button"
+          onClick={() => setIsLightsOff(false)}
+          aria-label="Bật lại đèn"
+          className="fixed top-4 right-4 z-[999] flex items-center gap-2 h-10 px-4 rounded-xl bg-surface/90 backdrop-blur-md border border-line-strong text-ink-primary text-sm font-medium shadow-lg hover:bg-elevated transition-colors"
         >
-          Bật đèn
-        </Button>
-      </div>
+          <Lightbulb size={16} className="text-accent" aria-hidden="true" />
+          <span>Bật đèn</span>
+        </button>
+      )}
 
-      {/* WORKSPACE - 3 COLUMNS */}
-      <div className="flex-1 min-h-0 workspace-container">
-        {/* LEFT COLUMN: Active Users */}
-        <aside className="sidebar-left room-left-column">
-          <Card className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden bg-content1/50 border-none shadow-lg h-full">
-            <UsersList users={displayUsers} myClientId={clientIdRef.current || ""} />
-          </Card>
-        </aside>
-
-        {/* MIDDLE COLUMN: Video Player & QueueList */}
-        <main className="main-column relative room-middle-column">
-          
-
-
-          <Card className="p-4 shrink-0 overflow-hidden relative bg-content1/50 border-none shadow-lg player-card-container">
-            <div className="shrink-0 overflow-hidden relative rounded-xl player-card-wrapper">
+      {/* MAIN WORKSPACE: Stage-First 2-Column Desktop + Tabbed Mobile */}
+      <main
+        className={`flex-1 min-h-0 w-full max-w-[1600px] mx-auto flex flex-col lg:flex-row gap-4 ${
+          isLightsOff ? 'p-3 sm:p-6 justify-center' : 'p-3 sm:p-4 lg:p-5'
+        }`}
+      >
+        {/* LEFT STAGE: Single YoutubePlayer + QueueList */}
+        <div
+          className={`flex-1 min-w-0 flex flex-col gap-4 lg:min-h-0 ${
+            isLightsOff ? 'items-center justify-center' : ''
+          }`}
+        >
+          {/* Single Persistent Player Stage */}
+          <section
+            aria-label="Trình phát nhạc"
+            className={
+              isLightsOff
+                ? 'w-full max-w-[1440px] flex-1 min-h-0 flex flex-col'
+                : 'w-full shrink-0 bg-surface border border-line-subtle rounded-2xl p-3 sm:p-4'
+            }
+          >
+            <div
+              className={
+                isLightsOff
+                  ? 'w-full h-[calc(100dvh-3rem)]'
+                  : isTheaterMode
+                  ? 'w-full h-[clamp(240px,42vh,520px)] lg:h-[clamp(340px,62vh,640px)]'
+                  : 'w-full h-[clamp(220px,36vh,460px)] lg:h-[clamp(260px,46vh,520px)]'
+              }
+            >
               <YoutubePlayer
                 roomId={roomId}
                 videoId={currentVideo?.videoId || ""}
                 isPlaying={isPlaying}
                 seekTime={seekTime}
+                reloadToken={playerReloadToken}
+                isHost={getIsCurrentHost()}
+                onSeek={handleLocalSeek}
+                onTogglePlayback={handleFrameTogglePlayback}
                 reactions={reactions}
                 viewMode={isVideoHidden ? 'audio' : 'video'}
                 isWaitingForOthers={users.find(u => u.clientId === clientIdRef.current)?.videoFinished || false}
@@ -1347,38 +1346,168 @@ export default function RoomClient({ roomId }: RoomClientProps) {
                 onVideoTitleLoaded={handleVideoTitleLoaded}
               />
             </div>
-          </Card>
+          </section>
 
-          <div className="queue-container flex-1 min-h-0">
-            <Card className="p-4 h-full flex flex-col overflow-hidden bg-content1/50 border-none shadow-lg">
-              <QueueList
-                queue={queue}
-                currentItemId={currentVideo ? currentVideo.id : null}
-                isPlaying={isPlaying}
-                username={username}
-                isHost={!!isCurrentHost}
-                onRemoveItem={handleRemoveItem}
-                onPlayItem={handlePlayItem}
-                onMoveNext={handleMoveNext}
-              />
-            </Card>
-          </div>
-        </main>
+          {/* Mobile 3-Tab Switcher (< 1024px) */}
+          {!isLightsOff && (
+            <div
+              role="tablist"
+              aria-label="Chuyển bảng điều khiển"
+              className="flex lg:hidden items-center gap-1.5 rounded-xl bg-surface border border-line-subtle p-1 shrink-0"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'queue'}
+                onClick={() => setMobileTab('queue')}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
+                  mobileTab === 'queue'
+                    ? 'bg-accent text-accent-fg'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated'
+                }`}
+              >
+                <ListMusic size={15} aria-hidden="true" />
+                <span>Hàng đợi</span>
+                <span className="tabular-nums opacity-80">({queue.length})</span>
+              </button>
 
-        {/* RIGHT COLUMN: Chat Box & Commands */}
-        <aside className="sidebar-right room-right-column">
-          <Card className="p-4 flex-1 min-h-0 flex flex-col overflow-hidden bg-content1/50 border-none shadow-lg h-full">
-            <ChatBox
-              messages={messages}
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'chat'}
+                onClick={() => {
+                  setMobileTab('chat');
+                  setDockTab('chat');
+                }}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
+                  mobileTab === 'chat'
+                    ? 'bg-accent text-accent-fg'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated'
+                }`}
+              >
+                <MessageSquare size={15} aria-hidden="true" />
+                <span>Trò chuyện</span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mobileTab === 'users'}
+                onClick={() => {
+                  setMobileTab('users');
+                  setDockTab('users');
+                }}
+                className={`flex-1 min-h-[44px] flex items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition-colors ${
+                  mobileTab === 'users'
+                    ? 'bg-accent text-accent-fg'
+                    : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated'
+                }`}
+              >
+                <Users size={15} aria-hidden="true" />
+                <span>Mọi người</span>
+                <span className="tabular-nums opacity-80">({displayUsers.length})</span>
+              </button>
+            </div>
+          )}
+
+          {/* Queue Container */}
+          <section
+            aria-label="Hàng đợi bài hát"
+            className={`bg-surface border border-line-subtle rounded-2xl p-4 flex-1 min-h-[340px] lg:min-h-0 flex-col overflow-hidden ${
+              isLightsOff
+                ? 'hidden'
+                : mobileTab === 'queue'
+                ? 'flex'
+                : 'hidden lg:flex'
+            }`}
+          >
+            <QueueList
+              queue={queue}
+              currentItemId={currentVideo ? currentVideo.id : null}
+              isPlaying={isPlaying}
               username={username}
-              users={users}
-              onSendMessage={handleSendMessage}
-              onCommand={handleCommand}
-              onSendReaction={sendReaction}
+              isHost={!!isCurrentHost}
+              onRemoveItem={handleRemoveItem}
+              onPlayItem={handlePlayItem}
+              onMoveNext={handleMoveNext}
             />
-          </Card>
+          </section>
+        </div>
+
+        {/* RIGHT SIDE DOCK: Chat & Commands + Online Users */}
+        <aside
+          aria-label="Tương tác phòng"
+          className={`w-full lg:w-[360px] xl:w-[400px] shrink-0 bg-surface border border-line-subtle rounded-2xl flex-col overflow-hidden min-h-[420px] lg:min-h-0 ${
+            isLightsOff
+              ? 'hidden'
+              : isTheaterMode
+              ? mobileTab === 'queue'
+                ? 'hidden'
+                : 'flex lg:hidden'
+              : mobileTab === 'queue'
+              ? 'hidden lg:flex'
+              : 'flex'
+          }`}
+        >
+          {/* Desktop Dock Switcher */}
+          <div
+            role="tablist"
+            aria-label="Kênh tương tác"
+            className="hidden lg:flex items-center gap-1.5 border-b border-line-subtle p-2 shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'chat'}
+              onClick={() => setDockTab('chat')}
+              className={`flex-1 h-9 flex items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
+                dockTab === 'chat'
+                  ? 'bg-accent-soft text-accent border border-accent/25'
+                  : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated border border-transparent'
+              }`}
+            >
+              <MessageSquare size={14} aria-hidden="true" />
+              <span>Trò chuyện</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === 'users'}
+              onClick={() => setDockTab('users')}
+              className={`flex-1 h-9 flex items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors ${
+                dockTab === 'users'
+                  ? 'bg-accent-soft text-accent border border-accent/25'
+                  : 'text-ink-secondary hover:text-ink-primary hover:bg-elevated border border-transparent'
+              }`}
+            >
+              <Users size={14} aria-hidden="true" />
+              <span>Mọi người</span>
+              <span className="tabular-nums">({displayUsers.length})</span>
+            </button>
+          </div>
+
+          {/* Dock Content (keep ChatBox mounted to preserve draft & scroll state) */}
+          <div className="flex-1 min-h-0 p-4 flex flex-col overflow-hidden">
+            <div className={dockTab === 'chat' ? 'flex flex-col flex-1 min-h-0' : 'hidden'}>
+              <ChatBox
+                messages={messages}
+                username={username}
+                users={users}
+                onSendMessage={handleSendMessage}
+                onCommand={handleCommand}
+                onSendReaction={sendReaction}
+              />
+            </div>
+
+            {dockTab === 'users' && (
+              <div className="flex flex-col flex-1 min-h-0">
+                <UsersList users={displayUsers} myClientId={clientIdRef.current || ''} />
+              </div>
+            )}
+          </div>
         </aside>
-      </div>
+      </main>
     </div>
   );
 }

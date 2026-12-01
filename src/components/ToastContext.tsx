@@ -1,8 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useState, ReactNode } from 'react';
-import { Sparkles, X } from 'lucide-react';
-import { Card, CardBody, Button } from '@nextui-org/react';
+import React, { createContext, useContext, useState, ReactNode, useCallback } from 'react';
+import { Info, X } from 'lucide-react';
 
 interface Toast {
   id: string;
@@ -33,49 +32,46 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
     return Math.random().toString(36).substring(2, 15);
   };
 
-  const showToast = (message: string) => {
+  const showToast = useCallback((message: string) => {
     const id = generateId();
     setToasts((prev) => [...prev, { id, message }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4000);
-  };
+  }, []);
 
-  const removeToast = (id: string) => {
+  const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
+  }, []);
 
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
       {/* Toast Container - fixed bottom-right */}
-      <div className="fixed bottom-6 right-6 z-[99999] flex flex-col gap-2 pointer-events-none">
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="false"
+        className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-[99999] flex flex-col gap-2 pointer-events-none max-w-[calc(100vw-2rem)] sm:max-w-[360px]"
+      >
         {toasts.map((toast) => (
-          <Card
+          <div
             key={toast.id}
-            className="pointer-events-auto max-w-[320px] animate-[slideInRight_0.3s_ease-out]"
-            shadow="lg"
-            classNames={{
-              base: "bg-content1/95 backdrop-blur-md border border-secondary/40",
-            }}
+            className="pointer-events-auto flex items-center gap-3 rounded-xl bg-surface border border-line-strong px-4 py-3 text-ink-primary shadow-lg animate-[slideInRight_0.25s_ease-out]"
           >
-            <CardBody className="py-3 px-4 flex flex-row items-center gap-3">
-              <Sparkles size={14} className="text-secondary flex-shrink-0" />
-              <span className="flex-1 text-sm text-foreground font-medium leading-relaxed">
-                {toast.message}
-              </span>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="light"
-                onClick={() => removeToast(toast.id)}
-                className="text-default-500 hover:text-default-900"
-                aria-label="Close Toast"
-              >
-                <X size={14} />
-              </Button>
-            </CardBody>
-          </Card>
+            <Info size={16} className="text-accent shrink-0" aria-hidden="true" />
+            <span className="flex-1 text-sm font-medium leading-snug">
+              {toast.message}
+            </span>
+            <button
+              type="button"
+              onClick={() => removeToast(toast.id)}
+              aria-label="Đóng thông báo"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-secondary hover:bg-elevated hover:text-ink-primary transition-colors"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </div>
         ))}
       </div>
     </ToastContext.Provider>

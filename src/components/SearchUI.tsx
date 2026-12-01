@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Loader2, Plus, Search } from 'lucide-react';
-import { Input, Card, CardBody, Button, Spinner, Image } from "@nextui-org/react";
 
 export interface YouTubeSearchResult {
   videoId: string;
@@ -60,6 +59,8 @@ function SearchThumbnail({ result }: { result: YouTubeSearchResult }) {
     <img
       src={src}
       alt=""
+      width={96}
+      height={54}
       className="h-full w-full object-cover"
       loading="lazy"
       onError={() => {
@@ -79,6 +80,7 @@ export default function SearchUI({ onAddVideo }: SearchUIProps) {
   const [searchError, setSearchError] = useState<string | null>(null);
   const [showSearchDropdown, setShowSearchDropdown] = useState(false);
   const [addingVideoId, setAddingVideoId] = useState<string | null>(null);
+  const [addError, setAddError] = useState<string | null>(null);
 
   const searchRef = useRef<HTMLDivElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -153,6 +155,7 @@ export default function SearchUI({ onAddVideo }: SearchUIProps) {
     if (addingVideoId) return;
 
     setAddingVideoId(result.videoId);
+    setAddError(null);
 
     try {
       await onAddVideo({
@@ -161,6 +164,9 @@ export default function SearchUI({ onAddVideo }: SearchUIProps) {
         thumbnailUrl: result.thumbnail,
         duration: result.duration,
       });
+    } catch (error) {
+      console.error('Failed to add YouTube video:', error);
+      setAddError(error instanceof Error ? error.message : 'Không thể thêm bài hát lúc này.');
     } finally {
       setAddingVideoId(null);
     }
@@ -172,105 +178,114 @@ export default function SearchUI({ onAddVideo }: SearchUIProps) {
       className="relative mx-auto min-w-[200px] w-full max-w-sm flex-1 z-50"
     >
       <form onSubmit={handleSearch} className="relative w-full">
-        <Input
-          type="text"
-          value={searchQuery}
-          onValueChange={setSearchQuery}
-          onFocus={() => {
-            if (searchResults.length > 0 || searchError || isSearching) {
-              setShowSearchDropdown(true);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              setShowSearchDropdown(false);
-            }
-          }}
-          maxLength={100}
-          placeholder="Tìm nhạc trên YouTube..."
-          variant="faded"
-          radius="full"
-          endContent={
-            <Button
-              isIconOnly
-              size="sm"
-              variant="light"
-              type="submit"
-              isDisabled={!searchQuery.trim() || isSearching}
-              className="text-default-500"
-            >
-              {isSearching ? <Spinner size="sm" color="secondary" /> : <Search size={18} />}
-            </Button>
-          }
-        />
+        <div className="bg-elevated border border-line-subtle focus-within:border-accent rounded-xl h-10 px-3 flex items-center gap-2 transition-colors">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onFocus={() => {
+              if (searchResults.length > 0 || searchError || isSearching) {
+                setShowSearchDropdown(true);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setShowSearchDropdown(false);
+              }
+            }}
+            maxLength={100}
+            placeholder="Tìm nhạc trên YouTube..."
+            aria-label="Tìm nhạc trên YouTube"
+            className="flex-1 min-w-0 bg-transparent text-sm text-ink-primary placeholder:text-ink-muted focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={!searchQuery.trim() || isSearching}
+            aria-label="Tìm kiếm"
+            className="h-8 w-8 shrink-0 flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-subtle disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            {isSearching ? (
+              <Loader2 size={16} className="animate-spin text-accent" />
+            ) : (
+              <Search size={16} />
+            )}
+          </button>
+        </div>
       </form>
 
       {showSearchDropdown && (
-        <Card
-          className="absolute left-0 right-0 top-full mt-2 w-full max-h-[350px] z-50 shadow-2xl border border-default-200"
-          radius="lg"
-        >
-          <CardBody className="p-0 custom-scrollbar overflow-y-auto">
+        <div className="absolute left-0 right-0 top-full mt-2 w-full max-h-[350px] z-50 bg-surface border border-line-strong rounded-xl shadow-xl overflow-hidden flex flex-col">
+          <div className="overflow-y-auto flex-1">
             {isSearching ? (
-              <div className="flex flex-col items-center justify-center gap-2 p-8 text-default-400">
-                <Spinner color="secondary" />
-                <span className="text-sm mt-2">Đang tìm kiếm...</span>
+              <div className="flex flex-col items-center justify-center gap-2 p-8 text-ink-secondary">
+                <Loader2 size={22} className="animate-spin text-accent" />
+                <span className="text-sm mt-1">Đang tìm kiếm...</span>
               </div>
             ) : searchError ? (
-              <div className="p-6 text-center text-sm text-danger">
+              <div className="p-6 text-center text-sm text-status-danger">
                 {searchError}
               </div>
             ) : searchResults.length > 0 ? (
               <div className="flex flex-col">
-                {searchResults.map((result) => (
-                  <div
-                    key={result.videoId}
-                    className="flex items-center gap-3 p-3 transition-colors hover:bg-default-100 cursor-default border-b border-default-100 last:border-none"
-                  >
-                    <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-black">
-                      <SearchThumbnail result={result} />
-                      {result.duration && (
-                        <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 font-mono text-[10px] text-white">
-                          {result.duration}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex min-w-0 flex-1 flex-col justify-center">
-                      <span className="block w-full truncate text-sm font-semibold text-foreground" title={result.title}>
-                        {result.title}
-                      </span>
-                      <span className="truncate text-xs text-default-500 mt-0.5" title={result.channelTitle}>
-                        {result.channelTitle}
-                      </span>
-                    </div>
-
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="flat"
-                      color="secondary"
-                      isDisabled={addingVideoId !== null}
-                      onPress={() => void handleAddVideo(result)}
-                      aria-label={`Thêm ${result.title} vào hàng đợi`}
-                      className="shrink-0"
-                    >
-                      {addingVideoId === result.videoId ? (
-                        <Spinner size="sm" color="current" />
-                      ) : (
-                        <Plus size={18} />
-                      )}
-                    </Button>
+                {addError && (
+                  <div className="p-3 text-center text-sm text-status-danger border-b border-line-subtle bg-status-danger/10">
+                    {addError}
                   </div>
-                ))}
+                )}
+                <ul className="flex flex-col divide-y divide-line-subtle">
+                  {searchResults.map((result) => (
+                    <li
+                      key={result.videoId}
+                      className="flex items-center gap-3 p-3 transition-colors hover:bg-elevated"
+                    >
+                      <div className="relative aspect-video w-24 shrink-0 overflow-hidden rounded-md bg-[#0B0B0D] border border-line-subtle">
+                        <SearchThumbnail result={result} />
+                        {result.duration && (
+                          <span className="absolute bottom-1 right-1 rounded bg-[#0B0B0D]/85 px-1.5 py-0.5 font-mono text-xs tabular-nums text-[#F5F3EE]">
+                            {result.duration}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex min-w-0 flex-1 flex-col justify-center">
+                        <span
+                          className="block w-full truncate text-sm font-semibold text-ink-primary"
+                          title={result.title}
+                        >
+                          {result.title}
+                        </span>
+                        <span
+                          className="truncate text-xs text-ink-secondary mt-0.5"
+                          title={result.channelTitle}
+                        >
+                          {result.channelTitle}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={addingVideoId !== null}
+                        onClick={() => void handleAddVideo(result)}
+                        aria-label={`Thêm ${result.title} vào hàng đợi`}
+                        className="h-9 w-9 shrink-0 flex items-center justify-center bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition-colors cursor-pointer"
+                      >
+                        {addingVideoId === result.videoId ? (
+                          <Loader2 size={16} className="animate-spin" />
+                        ) : (
+                          <Plus size={18} />
+                        )}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : submittedQuery ? (
-              <div className="p-6 text-center text-sm text-default-500">
+              <div className="p-6 text-center text-sm text-ink-secondary">
                 Không tìm thấy kết quả cho “{submittedQuery}”.
               </div>
             ) : null}
-          </CardBody>
-        </Card>
+          </div>
+        </div>
       )}
     </div>
   );

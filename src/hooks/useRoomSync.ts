@@ -40,6 +40,7 @@ interface UseRoomSyncProps {
   getCurrentUser: (users: RoomUser[]) => RoomUser | undefined;
   getIsCurrentHost: () => boolean;
   setMessages: React.Dispatch<React.SetStateAction<any[]>>;
+  setPlayerReloadToken: React.Dispatch<React.SetStateAction<number>>;
 }
 
 export function useRoomSync({
@@ -76,6 +77,7 @@ export function useRoomSync({
   getCurrentUser,
   getIsCurrentHost,
   setMessages,
+  setPlayerReloadToken,
 }: UseRoomSyncProps) {
   const channelRef = useRef<any>(null);
   const lobbyChannelRef = useRef<any>(null);
@@ -224,6 +226,9 @@ export function useRoomSync({
 
         setQueue(payload.queue);
         setIsPlaying(payload.isPlaying);
+        if (payload.isForced) {
+          setPlayerReloadToken((token) => token + 1);
+        }
         if (Number.isFinite(payload.currentTime)) {
           const latency = payload.sentAt ? (Date.now() - payload.sentAt) / 1000 : 0;
           const targetTime = Math.max(0, payload.currentTime + (payload.isPlaying ? latency : 0));

@@ -1,9 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState, useMemo } from 'react';
-import { Send, Terminal, HelpCircle, Smile } from 'lucide-react';
+import { Send, Terminal, HelpCircle, Smile, MessageSquare, Bell, X } from 'lucide-react';
 import { RoomUser } from './UsersList';
-import { Tabs, Tab, Input, Button, Popover, PopoverTrigger, PopoverContent, ScrollShadow, Card, Listbox, ListboxItem } from "@nextui-org/react";
 
 export interface ChatMessage {
   id: string;
@@ -30,12 +29,72 @@ const COMMANDS = [
   { cmd: '/resume', desc: 'Tiếp tục phát nhạc (Chủ phòng)' },
   { cmd: '/clear', desc: 'Xóa sạch danh sách chờ (Chủ phòng)' },
   { cmd: '/queue', desc: 'Xem danh sách hàng đợi (q)' },
-  { cmd: '/help', desc: 'Xem toàn bộ hướng dẫn lệnh' }
+  { cmd: '/help', desc: 'Xem toàn bộ hướng dẫn lệnh' },
 ];
 
 const ALLOWED_CMDS = [
-  'play', 'p', 'voteskip', 'vs', 'pause', 'resume', 'unpause', 
-  'skip', 'next', 'clear', 'queue', 'q', 'help'
+  'play',
+  'p',
+  'voteskip',
+  'vs',
+  'pause',
+  'resume',
+  'unpause',
+  'skip',
+  'next',
+  'clear',
+  'queue',
+  'q',
+  'help',
+];
+
+const REACTION_OPTIONS = [
+  { emoji: '❤️', label: 'Thả tim' },
+  { emoji: '🔥', label: 'Cháy quá' },
+  { emoji: '👍', label: 'Thích' },
+  { emoji: '🎉', label: 'Chúc mừng' },
+  { emoji: '😆', label: 'Haha' },
+  { emoji: '🖕', label: 'Biểu cảm' },
+];
+
+const HELP_COMMANDS = [
+  {
+    cmd: '/play <link>',
+    alias: '/p',
+    desc: 'Phát video hoặc thêm vào hàng đợi.',
+    dotClass: 'bg-accent',
+  },
+  {
+    cmd: '/pause',
+    desc: 'Tạm dừng phát nhạc trong phòng.',
+    dotClass: 'bg-status-warn',
+  },
+  {
+    cmd: '/resume',
+    desc: 'Tiếp tục phát nhạc đang tạm dừng.',
+    dotClass: 'bg-status-live',
+  },
+  {
+    cmd: '/voteskip',
+    alias: '/vs',
+    desc: 'Bình chọn bỏ qua bài (60% đồng ý).',
+    dotClass: 'bg-status-warn',
+  },
+  {
+    cmd: '/clear',
+    desc: 'Xóa toàn bộ các bài hát trong hàng đợi.',
+    dotClass: 'bg-status-danger',
+  },
+  {
+    cmd: '/queue',
+    desc: 'Hiển thị danh sách các bài hát trong hàng chờ.',
+    dotClass: 'bg-accent',
+  },
+  {
+    cmd: '@username',
+    desc: 'Nhắc đến ai đó trong chat.',
+    dotClass: 'bg-accent',
+  },
 ];
 
 const escapeRegExp = (value: string): string =>
@@ -54,10 +113,10 @@ const formatMessageTime = (timestamp: string | number | Date): string => {
 
 const getMessageStyle = (msg: ChatMessage) => {
   if (msg.isError) {
-    return 'text-danger bg-danger/10 border border-danger/20 p-2 rounded-lg text-center';
+    return 'bg-status-danger/10 border border-status-danger/30 text-status-danger p-2.5 rounded-xl text-center text-xs';
   }
   if (msg.isSystem) {
-    return 'text-secondary bg-secondary/10 border border-secondary/20 p-2 rounded-lg text-center font-mono';
+    return 'bg-accent-soft border border-line-subtle text-ink-primary p-2.5 rounded-xl text-center font-mono text-xs';
   }
   return '';
 };
@@ -105,9 +164,7 @@ const ChatMessageList = React.memo(function ChatMessageList({
     if (!container) return;
 
     const distanceFromBottom =
-      container.scrollHeight -
-      container.scrollTop -
-      container.clientHeight;
+      container.scrollHeight - container.scrollTop - container.clientHeight;
 
     shouldAutoScrollRef.current = distanceFromBottom < 80;
   };
@@ -145,8 +202,8 @@ const ChatMessageList = React.memo(function ChatMessageList({
               key={index}
               className={
                 isCurrentUser
-                  ? 'font-bold px-1 rounded text-warning bg-warning/20'
-                  : 'font-bold px-1 rounded text-primary bg-primary/10'
+                  ? 'font-semibold px-1 py-0.5 rounded bg-status-warn/20 text-status-warn'
+                  : 'font-semibold px-1 py-0.5 rounded bg-accent-soft text-accent'
               }
             >
               {part}
@@ -158,49 +215,62 @@ const ChatMessageList = React.memo(function ChatMessageList({
   };
 
   return (
-    <ScrollShadow
+    <div
       ref={messagesContainerRef}
       onScroll={handleMessagesScroll}
-      className="flex-1 flex flex-col mb-3 p-3 rounded-xl bg-content1 border border-default-100 min-h-0"
+      className="flex-1 min-h-0 overflow-y-auto flex flex-col mb-3 p-3 rounded-xl bg-elevated/40 border border-line-subtle"
     >
-      {messages.map((msg, index) => {
-        const isSystem = msg.isSystem || msg.isError;
-        const prevMsg = index > 0 ? messages[index - 1] : null;
-        
-        const isGrouped = 
-          prevMsg && 
-          !isSystem && 
-          !(prevMsg.isSystem || prevMsg.isError) && 
-          msg.username === prevMsg.username &&
-          (new Date(msg.timestamp).getTime() - new Date(prevMsg.timestamp).getTime()) < 120000;
+      {messages.length === 0 ? (
+        <div className="m-auto py-6 text-center text-xs text-ink-muted">
+          Chưa có tin nhắn nào.
+        </div>
+      ) : (
+        messages.map((msg, index) => {
+          const isSystem = msg.isSystem || msg.isError;
+          const prevMsg = index > 0 ? messages[index - 1] : null;
 
-        return (
-          <div 
-            key={msg.id} 
-            className={`flex flex-col ${getMessageStyle(msg)} ${
-              isSystem ? 'my-1' : isGrouped ? 'mt-1' : 'mt-3'
-            }`}
-            style={{
-              fontSize: isSystem ? '12px' : '14px',
-            }}
-          >
-            {!isSystem && !isGrouped && (
-              <div className="flex items-baseline gap-2 mb-1 select-none">
-                <span className="font-bold text-secondary font-mono text-[13px] tracking-tight">{msg.username}</span>
-                <span className="text-default-400 text-[10px]">
-                  {formatMessageTime(msg.timestamp)}
-                </span>
-              </div>
-            )}
+          const isGrouped =
+            prevMsg &&
+            !isSystem &&
+            !(prevMsg.isSystem || prevMsg.isError) &&
+            msg.username === prevMsg.username &&
+            new Date(msg.timestamp).getTime() -
+              new Date(prevMsg.timestamp).getTime() <
+              120000;
 
-            <p className={isSystem ? 'leading-relaxed' : 'text-default-700 break-words whitespace-pre-wrap leading-snug'}>
-              {isSystem ? msg.text : renderMessageText(msg.text)}
-            </p>
-          </div>
-        );
-      })}
+          return (
+            <div
+              key={msg.id}
+              className={`flex flex-col ${getMessageStyle(msg)} ${
+                isSystem ? 'my-1' : isGrouped ? 'mt-1' : 'mt-3'
+              }`}
+            >
+              {!isSystem && !isGrouped && (
+                <div className="flex items-baseline gap-2 mb-1 select-none">
+                  <span className="font-semibold text-accent font-mono text-xs tracking-tight">
+                    {msg.username}
+                  </span>
+                  <span className="text-ink-muted text-xs tabular-nums">
+                    {formatMessageTime(msg.timestamp)}
+                  </span>
+                </div>
+              )}
+
+              <p
+                className={
+                  isSystem
+                    ? 'leading-relaxed text-xs'
+                    : 'text-sm text-ink-primary break-words whitespace-pre-wrap leading-snug'
+                }
+              >
+                {isSystem ? msg.text : renderMessageText(msg.text)}
+              </p>
+            </div>
+          );
+        })
+      )}
       <div ref={chatEndRef} />
-    </ScrollShadow>
+    </div>
   );
 });
 
@@ -222,11 +292,41 @@ function ChatComposer({
   const [inputText, setInputText] = useState('');
   const [showReactions, setShowReactions] = useState(false);
   const [mentionSuggestions, setMentionSuggestions] = useState<string[]>([]);
-  const [commandSuggestions, setCommandSuggestions] = useState<{ cmd: string; desc: string }[]>([]);
+  const [commandSuggestions, setCommandSuggestions] = useState<
+    { cmd: string; desc: string }[]
+  >([]);
   const [selectedSuggestionIndex, setSelectedSuggestionIndex] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const reactionContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showReactions) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        reactionContainerRef.current &&
+        !reactionContainerRef.current.contains(event.target as Node)
+      ) {
+        setShowReactions(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setShowReactions(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [showReactions]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
@@ -237,7 +337,7 @@ function ChatComposer({
     if (value.startsWith('/') && !value.includes(' ')) {
       const query = value.toLowerCase();
       const filtered = COMMANDS.filter((command) =>
-        command.cmd.toLowerCase().startsWith(query)
+        command.cmd.toLowerCase().startsWith(query),
       );
       setCommandSuggestions(filtered);
       setMentionSuggestions([]);
@@ -331,14 +431,13 @@ function ChatComposer({
       ? commandSuggestions.length
       : mentionSuggestions.length;
 
-    const safeIndex = Math.min(
-      selectedSuggestionIndex,
-      suggestionsLength - 1
-    );
+    const safeIndex = Math.min(selectedSuggestionIndex, suggestionsLength - 1);
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setSelectedSuggestionIndex((prev) => Math.min(prev + 1, suggestionsLength - 1));
+      setSelectedSuggestionIndex((prev) =>
+        Math.min(prev + 1, suggestionsLength - 1),
+      );
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       setSelectedSuggestionIndex((prev) => Math.max(prev - 1, 0));
@@ -394,129 +493,144 @@ function ChatComposer({
     }
   };
 
-  const hasSuggestions = commandSuggestions.length > 0 || mentionSuggestions.length > 0;
   const safeSuggestionIndex = Math.min(
     selectedSuggestionIndex,
-    (commandSuggestions.length > 0 ? commandSuggestions.length : mentionSuggestions.length) - 1
+    (commandSuggestions.length > 0
+      ? commandSuggestions.length
+      : mentionSuggestions.length) - 1,
   );
 
   return (
-    <div className="relative">
+    <div className="relative shrink-0">
       {/* Command autocomplete dropdown */}
       {commandSuggestions.length > 0 && (
-        <Card
-          className="absolute bottom-full left-0 right-0 mb-2 z-50 overflow-hidden"
-          shadow="lg"
+        <div
+          role="listbox"
+          aria-label="Gợi ý lệnh"
+          className="absolute bottom-full left-0 right-0 mb-2 z-50 bg-surface border border-line-strong rounded-xl shadow-xl p-1 max-h-60 overflow-y-auto"
         >
-          <Listbox
-            aria-label="Command suggestions"
-            onAction={(key) => insertCommand(key as string)}
-            className="p-1"
-          >
-            {commandSuggestions.map((item, idx) => (
-              <ListboxItem
+          {commandSuggestions.map((item, idx) => {
+            const isSelected = idx === safeSuggestionIndex;
+            return (
+              <button
                 key={item.cmd}
-                className={idx === safeSuggestionIndex ? 'bg-default-200' : ''}
-                textValue={item.cmd}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setSelectedSuggestionIndex(idx)}
+                onClick={() => insertCommand(item.cmd)}
+                className={`w-full text-left px-3 py-2 rounded-lg flex flex-col gap-0.5 transition-colors ${
+                  isSelected
+                    ? 'bg-accent-soft text-ink-primary'
+                    : 'text-ink-secondary hover:bg-elevated hover:text-ink-primary'
+                }`}
               >
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-1 font-mono text-secondary">
-                    <span className="font-bold">/</span>
-                    <span className="font-semibold">{item.cmd.slice(1)}</span>
-                  </div>
-                  <span className="text-[10px] text-default-500">{item.desc}</span>
+                <div className="flex items-center gap-0.5 font-mono text-xs font-semibold text-accent">
+                  <span>/</span>
+                  <span>{item.cmd.slice(1)}</span>
                 </div>
-              </ListboxItem>
-            ))}
-          </Listbox>
-        </Card>
+                <span className="text-xs text-ink-secondary">{item.desc}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
       {/* Mention autocomplete dropdown */}
       {mentionSuggestions.length > 0 && (
-        <Card
-          className="absolute bottom-full left-0 right-0 mb-2 z-50 overflow-hidden"
-          shadow="lg"
+        <div
+          role="listbox"
+          aria-label="Gợi ý nhắc tên"
+          className="absolute bottom-full left-0 right-0 mb-2 z-50 bg-surface border border-line-strong rounded-xl shadow-xl p-1 max-h-60 overflow-y-auto"
         >
-          <Listbox
-            aria-label="Mention suggestions"
-            onAction={(key) => insertMention(key as string)}
-            className="p-1"
-          >
-            {mentionSuggestions.map((name, idx) => (
-              <ListboxItem
+          {mentionSuggestions.map((name, idx) => {
+            const isSelected = idx === safeSuggestionIndex;
+            return (
+              <button
                 key={name}
-                className={idx === safeSuggestionIndex ? 'bg-default-200' : ''}
-                textValue={name}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setSelectedSuggestionIndex(idx)}
+                onClick={() => insertMention(name)}
+                className={`w-full text-left px-3 py-2 rounded-lg flex items-center gap-1 font-mono text-sm transition-colors ${
+                  isSelected
+                    ? 'bg-accent-soft text-ink-primary'
+                    : 'text-ink-secondary hover:bg-elevated hover:text-ink-primary'
+                }`}
               >
-                <div className="flex items-center gap-1 font-mono text-primary">
-                  <span className="font-bold">@</span>
-                  <span className="font-semibold">{name}</span>
-                </div>
-              </ListboxItem>
-            ))}
-          </Listbox>
-        </Card>
+                <span className="font-bold text-accent">@</span>
+                <span className="font-semibold">{name}</span>
+              </button>
+            );
+          })}
+        </div>
       )}
 
       <form onSubmit={handleSubmit} className="flex gap-2 items-center">
-        <Input
+        <input
           ref={inputRef}
           type="text"
+          aria-label="Nhập tin nhắn hoặc lệnh"
           placeholder="Gõ tin nhắn, lệnh /play, /vs... hoặc @tên"
           value={inputText}
           onChange={handleInputChange}
           onKeyDown={handleKeyDown}
-          className="flex-1"
-          size="sm"
-          radius="lg"
-          variant="faded"
           maxLength={200}
+          className="flex-1 min-w-0 bg-elevated border border-line-subtle focus:border-accent rounded-xl h-10 px-3 text-sm text-ink-primary placeholder:text-ink-muted outline-none transition-colors"
         />
-        
-        {/* Emoji Button */}
-        <Popover placement="top" isOpen={showReactions} onOpenChange={setShowReactions}>
-          <PopoverTrigger>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="flat"
-              color="secondary"
-              aria-label="Mở danh sách biểu cảm"
+
+        {/* Reactions Popover */}
+        <div ref={reactionContainerRef} className="relative shrink-0">
+          <button
+            type="button"
+            aria-label="Mở danh sách biểu cảm"
+            aria-expanded={showReactions}
+            aria-haspopup="dialog"
+            onClick={() => setShowReactions((prev) => !prev)}
+            className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors ${
+              showReactions
+                ? 'bg-accent-soft border-accent/40 text-accent'
+                : 'bg-elevated border-line-subtle hover:border-line-strong hover:bg-subtle text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            <Smile size={18} />
+          </button>
+
+          {showReactions && (
+            <div
+              role="dialog"
+              aria-label="Chọn biểu cảm"
+              className="absolute right-0 bottom-full mb-2 z-50 bg-surface border border-line-strong rounded-xl shadow-xl p-1.5 flex items-center gap-1"
             >
-              <Smile size={16} />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent>
-            <div className="flex items-center gap-2 px-1 py-2">
-              {['❤️', '🔥', '👍', '🎉', '😆', '🖕'].map((emoji) => (
-                <Button
-                  key={emoji}
-                  isIconOnly
-                  variant="light"
-                  className="text-xl"
-                  onPress={() => {
-                    onSendReaction?.(emoji);
+              {REACTION_OPTIONS.map((item) => (
+                <button
+                  key={item.emoji}
+                  type="button"
+                  aria-label={item.label}
+                  onClick={() => {
+                    onSendReaction?.(item.emoji);
                     setShowReactions(false);
                   }}
+                  className="h-9 w-9 flex items-center justify-center rounded-lg text-lg hover:bg-elevated transition-colors"
                 >
-                  {emoji}
-                </Button>
+                  {item.emoji}
+                </button>
               ))}
             </div>
-          </PopoverContent>
-        </Popover>
+          )}
+        </div>
 
-        <Button
+        <button
           type="submit"
-          isIconOnly
-          size="sm"
-          color="primary"
           aria-label="Gửi tin nhắn"
-          isDisabled={isSubmitting || !inputText.trim()}
+          disabled={isSubmitting || !inputText.trim()}
+          className="h-10 w-10 shrink-0 bg-accent hover:bg-accent-hover text-accent-fg rounded-xl flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           <Send size={16} />
-        </Button>
+        </button>
       </form>
     </div>
   );
@@ -533,14 +647,40 @@ export default function ChatBox({
 }: ChatBoxProps) {
   const [showHelp, setShowHelp] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'system'>('chat');
+  const helpContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showHelp) return;
+
+    const handlePointerDown = (event: PointerEvent) => {
+      if (
+        helpContainerRef.current &&
+        !helpContainerRef.current.contains(event.target as Node)
+      ) {
+        setShowHelp(false);
+      }
+    };
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setShowHelp(false);
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [showHelp]);
 
   const mentionPattern = useMemo(() => {
-    const names = users
-      .map((user) => user.username)
-      .filter(Boolean);
-      
+    const names = users.map((user) => user.username).filter(Boolean);
+
     names.push('all');
-    
+
     const uniqueNames = Array.from(new Set(names))
       .sort((a, b) => b.length - a.length)
       .map(escapeRegExp);
@@ -550,157 +690,189 @@ export default function ChatBox({
     return new RegExp(`(@(?:${uniqueNames.join('|')}))`, 'giu');
   }, [users]);
 
-  // Filter messages based on active tab
   const filteredMessages = useMemo(() => {
     return messages.filter((msg) => {
-      const isSystem = msg.isSystem || msg.isError || msg.username === 'Hệ thống';
+      const isSystem =
+        msg.isSystem || msg.isError || msg.username === 'Hệ thống';
       return activeTab === 'system' ? isSystem : !isSystem;
     });
   }, [messages, activeTab]);
 
-  const chatCount = useMemo(() => 
-    messages.filter(m => !(m.isSystem || m.isError || m.username === 'Hệ thống')).length, 
-    [messages]
+  const chatCount = useMemo(
+    () =>
+      messages.filter(
+        (m) => !(m.isSystem || m.isError || m.username === 'Hệ thống'),
+      ).length,
+    [messages],
   );
-  
-  const systemCount = useMemo(() => 
-    messages.filter(m => m.isSystem || m.isError || m.username === 'Hệ thống').length, 
-    [messages]
+
+  const systemCount = useMemo(
+    () =>
+      messages.filter(
+        (m) => m.isSystem || m.isError || m.username === 'Hệ thống',
+      ).length,
+    [messages],
   );
 
   return (
-    <div className="flex flex-col h-full relative">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2">
-          <Terminal size={18} className="text-secondary" />
-          <span className="text-sm font-semibold uppercase tracking-wider text-default-500">
-            Khung Chat & Lệnh
+    <div className="flex flex-col h-full min-h-0 relative">
+      {/* Header + Help Popover */}
+      <div className="flex items-center justify-between gap-2 mb-3 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <Terminal size={16} className="text-accent shrink-0" aria-hidden="true" />
+          <span className="text-xs font-semibold uppercase tracking-wider text-ink-secondary truncate">
+            Khung Chat &amp; Lệnh
           </span>
         </div>
-        <Popover placement="bottom-end" isOpen={showHelp} onOpenChange={setShowHelp}>
-          <PopoverTrigger>
-            <Button size="sm" variant="light" className="text-default-500">
-              <HelpCircle size={14} /> Xem Lệnh
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-[300px] p-0 bg-content1 border border-default-200">
-            <Card className="w-full border-none shadow-none bg-transparent">
-              <div className="flex justify-between items-center p-3 border-b border-default-100">
-                <h4 className="font-bold text-xs flex items-center gap-1.5 text-secondary">
-                  <Terminal size={12} />
-                  DANH SÁCH LỆNH TRONG PHÒNG
+
+        <div ref={helpContainerRef} className="relative shrink-0">
+          <button
+            type="button"
+            aria-label="Xem hướng dẫn lệnh"
+            aria-expanded={showHelp}
+            aria-haspopup="dialog"
+            onClick={() => setShowHelp((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-xs font-medium border transition-colors ${
+              showHelp
+                ? 'bg-accent-soft border-accent/40 text-accent'
+                : 'bg-elevated/60 border-line-subtle text-ink-secondary hover:text-ink-primary hover:border-line-strong'
+            }`}
+          >
+            <HelpCircle size={14} aria-hidden="true" />
+            <span>Xem lệnh</span>
+          </button>
+
+          {showHelp && (
+            <div
+              role="dialog"
+              aria-label="Danh sách lệnh trong phòng"
+              className="absolute right-0 top-full mt-2 w-[300px] max-w-[calc(100vw-2rem)] z-50 bg-surface border border-line-strong rounded-xl shadow-xl overflow-hidden"
+            >
+              <div className="flex items-center justify-between px-3 py-2.5 border-b border-line-subtle bg-elevated/50">
+                <h4 className="font-semibold text-xs flex items-center gap-1.5 text-ink-primary uppercase tracking-wider">
+                  <Terminal size={13} className="text-accent" aria-hidden="true" />
+                  <span>Danh sách lệnh trong phòng</span>
                 </h4>
+                <button
+                  type="button"
+                  aria-label="Đóng hướng dẫn lệnh"
+                  onClick={() => setShowHelp(false)}
+                  className="p-1 rounded-md text-ink-muted hover:text-ink-primary hover:bg-subtle transition-colors"
+                >
+                  <X size={14} />
+                </button>
               </div>
-              <ScrollShadow className="p-3 max-h-[250px] flex flex-col gap-3">
-                {/* Lệnh /play */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/play &lt;link&gt;</code>
-                    <span className="text-default-400 text-[10px]">hoặc</span>
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/p</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Phát video hoặc thêm vào hàng đợi.</p>
-                </div>
 
-                {/* Lệnh /pause */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-warning" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/pause</code>
+              <div className="p-3 max-h-[260px] overflow-y-auto flex flex-col gap-3">
+                {HELP_COMMANDS.map((item) => (
+                  <div key={item.cmd} className="flex flex-col gap-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${item.dotClass}`}
+                        aria-hidden="true"
+                      />
+                      <code className="text-accent font-mono font-semibold text-xs">
+                        {item.cmd}
+                      </code>
+                      {item.alias && (
+                        <>
+                          <span className="text-ink-muted text-xs">hoặc</span>
+                          <code className="text-accent font-mono font-semibold text-xs">
+                            {item.alias}
+                          </code>
+                        </>
+                      )}
+                    </div>
+                    <p className="text-ink-secondary pl-3.5 text-xs leading-snug">
+                      {item.desc}
+                    </p>
                   </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Tạm dừng phát nhạc trong phòng.</p>
-                </div>
-
-                {/* Lệnh /resume */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-success" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/resume</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Tiếp tục phát nhạc đang tạm dừng.</p>
-                </div>
-
-                {/* Lệnh /voteskip */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-warning" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/voteskip</code>
-                    <span className="text-default-400 text-[10px]">hoặc</span>
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/vs</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Bình chọn bỏ qua bài (60% đồng ý).</p>
-                </div>
-
-                {/* Lệnh /clear */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-danger" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/clear</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Xóa toàn bộ các bài hát trong hàng đợi.</p>
-                </div>
-
-                {/* Lệnh /queue */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-secondary" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">/queue</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Hiển thị danh sách các bài hát trong hàng chờ.</p>
-                </div>
-
-                {/* @mention */}
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                    <code className="text-cyan-400 font-mono font-bold text-[11px]">@username</code>
-                  </div>
-                  <p className="text-default-500 pl-3.5 text-[10px]">Nhắc đến ai đó trong chat.</p>
-                </div>
-              </ScrollShadow>
-            </Card>
-          </PopoverContent>
-        </Popover>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Tabs Selector */}
-      <Tabs 
-        aria-label="Chat Tabs" 
-        selectedKey={activeTab} 
-        onSelectionChange={(k) => setActiveTab(k as 'chat' | 'system')}
-        fullWidth
-        size="sm"
-        color="secondary"
-        className="mb-2"
+      {/* Segmented Tab Bar */}
+      <div
+        role="tablist"
+        aria-label="Phân loại tin nhắn"
+        className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-elevated border border-line-subtle mb-2.5 shrink-0"
       >
-        <Tab 
-          key="chat" 
-          title={
-            <div className="flex items-center gap-2">
-              💬 Trò chuyện 
-              {chatCount > 0 && <span className="bg-default-200 text-default-600 px-1.5 rounded-full text-[10px]">{chatCount}</span>}
-            </div>
-          }
-        />
-        <Tab 
-          key="system" 
-          title={
-            <div className="flex items-center gap-2">
-              🎵 Thông báo
-              {systemCount > 0 && <span className="bg-default-200 text-default-600 px-1.5 rounded-full text-[10px]">{systemCount}</span>}
-            </div>
-          } 
-        />
-      </Tabs>
+        <button
+          id="chat-tab-chat"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'chat'}
+          aria-controls="chat-tabpanel-messages"
+          onClick={() => setActiveTab('chat')}
+          className={`flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+            activeTab === 'chat'
+              ? 'bg-surface text-ink-primary border border-line-subtle shadow-sm'
+              : 'text-ink-secondary hover:text-ink-primary border border-transparent'
+          }`}
+        >
+          <MessageSquare size={14} aria-hidden="true" />
+          <span>Trò chuyện</span>
+          {chatCount > 0 && (
+            <span
+              className={`text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-full ${
+                activeTab === 'chat'
+                  ? 'bg-accent-soft text-accent'
+                  : 'bg-subtle text-ink-secondary'
+              }`}
+            >
+              {chatCount}
+            </span>
+          )}
+        </button>
+
+        <button
+          id="chat-tab-system"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'system'}
+          aria-controls="chat-tabpanel-messages"
+          onClick={() => setActiveTab('system')}
+          className={`flex items-center justify-center gap-1.5 h-9 px-2.5 rounded-lg text-xs font-medium transition-colors ${
+            activeTab === 'system'
+              ? 'bg-surface text-ink-primary border border-line-subtle shadow-sm'
+              : 'text-ink-secondary hover:text-ink-primary border border-transparent'
+          }`}
+        >
+          <Bell size={14} aria-hidden="true" />
+          <span>Thông báo</span>
+          {systemCount > 0 && (
+            <span
+              className={`text-xs font-mono tabular-nums px-1.5 py-0.5 rounded-full ${
+                activeTab === 'system'
+                  ? 'bg-accent-soft text-accent'
+                  : 'bg-subtle text-ink-secondary'
+              }`}
+            >
+              {systemCount}
+            </span>
+          )}
+        </button>
+      </div>
 
       {/* Messages List */}
-      <ChatMessageList
-        messages={filteredMessages}
-        username={username}
-        users={users}
-        mentionPattern={mentionPattern}
-      />
+      <div
+        id="chat-tabpanel-messages"
+        role="tabpanel"
+        aria-labelledby={
+          activeTab === 'chat' ? 'chat-tab-chat' : 'chat-tab-system'
+        }
+        className="flex-1 min-h-0 flex flex-col"
+      >
+        <ChatMessageList
+          messages={filteredMessages}
+          username={username}
+          users={users}
+          mentionPattern={mentionPattern}
+        />
+      </div>
 
       {/* Input Composer */}
       <ChatComposer

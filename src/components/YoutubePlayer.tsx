@@ -1,13 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Eye, EyeOff, Music, Volume2, VolumeX, Volume1 } from 'lucide-react';
+import ReactDOM from 'react-dom';
+import { Music, Volume2, VolumeX, Volume1, Hourglass, AlertCircle } from 'lucide-react';
 
 interface YoutubePlayerProps {
   roomId: string;
   videoId: string | null;
   isPlaying: boolean;
   seekTime: number | null;
+  reloadToken?: number;
+  isHost: boolean;
+  onSeek: (time: number) => void;
+  onTogglePlayback: () => void;
   duration?: string;
   reactions: { id: string; emoji: string; x: number }[];
   viewMode?: 'audio' | 'video';
@@ -107,8 +112,8 @@ function loadYoutubeAPI(): Promise<any> {
     }
 
     const script = document.createElement('script');
-    // Thêm timestamp để bypass cache khi người dùng ấn retry
-    script.src = `https://www.youtube.com/iframe_api?_t=${Date.now()}`;
+    // Keep the stable URL so browsers can reuse the cached IFrame API script.
+    script.src = 'https://www.youtube.com/iframe_api';
     script.async = true;
 
     script.onerror = () => {
@@ -128,6 +133,10 @@ export default function YoutubePlayer({
   videoId,
   isPlaying,
   seekTime,
+  reloadToken = 0,
+  isHost,
+  onSeek,
+  onTogglePlayback,
   duration,
   reactions = [],
   viewMode = 'video',
@@ -138,6 +147,9 @@ export default function YoutubePlayer({
   onVideoTitleLoaded,
   onTimeUpdate,
 }: YoutubePlayerProps) {
+  ReactDOM.preconnect('https://www.youtube.com');
+  ReactDOM.preconnect('https://www.youtube-nocookie.com');
+
   const playerContainerId = `yt-player-${roomId}`;
   const playerRef = useRef<any>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -148,11 +160,13 @@ export default function YoutubePlayer({
   const [isBuffering, setIsBuffering] = useState(false);
   const [waitingSeconds, setWaitingSeconds] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
+  const [seekPreviewTime, setSeekPreviewTime] = useState<number | null>(null);
   const [playerDuration, setPlayerDuration] = useState(0);
   const [fetchedDuration, setFetchedDuration] = useState<string | undefined>(undefined);
   const [apiError, setApiError] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const endedTriggeredRef = useRef<string | null>(null);
+  const seekPreviewTimeRef = useRef<number | null>(null);
 
   // Tự động kích hoạt phát nhạc khi người dùng click bất kỳ đâu trên trang (bỏ chặn autoplay)
   useEffect(() => {
@@ -240,6 +254,7 @@ export default function YoutubePlayer({
   const totalDurationSeconds = parseDurationToSeconds(activeDuration);
 
   const initialSeekRef = useRef<number | null>(null);
+  const previousReloadTokenRef = useRef(reloadToken);
 
   // Initialize YouTube IFrame Player
   useEffect(() => {
@@ -421,6 +436,24 @@ export default function YoutubePlayer({
     }
   }, [videoId, playerReady]);
 
+  // A forced room sync should reload the current video even when its ID did
+  // not change (for example, after a stalled YouTube iframe).
+  useEffect(() => {
+    if (previousReloadTokenRef.current === reloadToken) return;
+    if (!playerReady || !playerRef.current || !videoId) return;
+    previousReloadTokenRef.current = reloadToken;
+
+    const player = playerRef.current;
+    const startSeconds = latestProps.current.seekTime ?? player.getCurrentTime?.() ?? 0;
+    setIsBuffering(true);
+    setIsAutoplayBlocked(false);
+    if (latestProps.current.isPlaying) {
+      player.loadVideoById({ videoId, startSeconds });
+    } else {
+      player.cueVideoById({ videoId, startSeconds });
+    }
+  }, [reloadToken, videoId, playerReady]);
+
   // Handle play/pause state change
   useEffect(() => {
     if (!playerReady || !playerRef.current || !videoId) return;
@@ -539,6 +572,13 @@ export default function YoutubePlayer({
 
   const activeDurationSeconds = totalDurationSeconds || playerDuration;
   const activeDurationFormatted = activeDuration || (activeDurationSeconds ? formatTime(activeDurationSeconds) : undefined);
+  const displayedTime = seekPreviewTime ?? currentTime;
+  const sliderTime = activeDurationSeconds > 0
+    ? Math.min(activeDurationSeconds, Math.max(0, displayedTime))
+    : 0;
+  const progressRatio = activeDurationSeconds > 0
+    ? Math.min(1, Math.max(0, sliderTime / activeDurationSeconds))
+    : 0;
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = parseInt(e.target.value);
@@ -550,26 +590,37 @@ export default function YoutubePlayer({
     setIsMuted(!isMuted);
   };
 
+  const handleSeekPreviewChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const time = Number(event.target.value);
+    seekPreviewTimeRef.current = time;
+    setSeekPreviewTime(time);
+  };
+
+  const commitSeek = () => {
+    const time = seekPreviewTimeRef.current;
+    if (time === null) return;
+
+    seekPreviewTimeRef.current = null;
+    setSeekPreviewTime(null);
+    if (isHost) onSeek(time);
+  };
+
   return (
     <div className="flex flex-col h-full gap-3">
-      <div className="flex justify-between items-center mb-2">
-        <span className="text-xs text-muted flex items-center gap-2 font-semibold uppercase tracking-wider">
-          <Music size={15} className="text-purple-400" />
+      <div className="flex justify-between items-center">
+        <span className="text-xs text-ink-secondary flex items-center gap-2 font-semibold uppercase tracking-wider">
+          <Music size={15} className="text-accent" />
           {viewMode === 'video' ? 'Phòng Chiếu Video (YouTube)' : 'Đài Phát Nhạc (Audio Only)'}
         </span>
       </div>
 
       {/* PLAYER / VISUALIZER CONTAINER */}
-      <div 
-        className="relative w-full flex-1 min-h-0 rounded-xl overflow-hidden bg-black-60 border border-white-5 shadow-inner flex flex-col items-center justify-center p-6"
-        style={{
-          background: 'radial-gradient(circle, rgba(26,20,45,0.9) 0%, rgba(10,8,20,1) 100%)'
-        }}
-      >
+      <div className="relative w-full flex-1 min-h-0 rounded-xl overflow-hidden bg-[#0B0B0D] border border-line-subtle flex flex-col items-center justify-center p-4 sm:p-6">
         {/* Browser Autoplay Block Overlay */}
         {isAutoplayBlocked && isPlaying && videoId && (
-          <div 
-            className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-md z-30 transition-all cursor-pointer animate-fade-in"
+          <button
+            type="button"
+            className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/85 backdrop-blur-md z-30 transition-opacity cursor-pointer p-6 text-center"
             onClick={() => {
               setIsAutoplayBlocked(false);
               setIsMuted(false);
@@ -581,44 +632,34 @@ export default function YoutubePlayer({
             }}
             title="Nhấn để tham gia phát nhạc"
           >
-            <div className="w-16 h-16 rounded-full bg-purple-500/20 border border-purple-500/50 flex items-center justify-center mb-4 text-purple-400 animate-pulse">
-               <Volume2 size={32} />
+            <div className="w-16 h-16 rounded-full bg-accent-soft border border-accent/40 flex items-center justify-center mb-4 text-accent">
+              <Volume2 size={28} />
             </div>
-            <h3 className="font-bold text-lg text-white mb-2">Bấm để tham gia nghe nhạc</h3>
-            <p className="text-xs text-neutral-400 max-w-xs text-center leading-relaxed">
+            <h3 className="font-semibold text-lg text-[#F5F3EE] mb-2">Bấm để tham gia nghe nhạc</h3>
+            <p className="text-xs text-[#A8A49C] max-w-xs text-center leading-relaxed">
               Trình duyệt đã chặn phát âm thanh tự động. Nhấn vào đây để kết nối với luồng phát của phòng.
             </p>
-          </div>
+          </button>
         )}
 
         {/* Waiting For Others Overlay */}
         {isWaitingForOthers && (
-          <div
-            className="absolute inset-0 flex flex-col items-center justify-center z-30 animate-fade-in"
-            style={{ background: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(4px)' }}
-          >
-            <div
-              className="w-16 h-16 rounded-full flex items-center justify-center mb-4 text-4xl"
-              style={{
-                background: 'rgba(168,85,247,0.15)',
-                border: '1.5px solid rgba(168,85,247,0.4)',
-                animation: 'spin 2s linear infinite'
-              }}
-            >
-              ⏳
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/85 backdrop-blur-sm z-30 p-6 text-center">
+            <div className="w-14 h-14 rounded-full bg-accent-soft border border-accent/40 flex items-center justify-center mb-4 animate-spin-slow">
+              <Hourglass size={26} className="text-accent" />
             </div>
-            <h3 className="font-bold text-base text-white mb-1">Đang chờ mọi người...</h3>
-            <p className="text-xs text-neutral-400 text-center max-w-xs leading-relaxed">
+            <h3 className="font-semibold text-base text-[#F5F3EE] mb-1">Đang chờ mọi người...</h3>
+            <p className="text-xs text-[#A8A49C] text-center max-w-xs leading-relaxed">
               {waitingCount > 0
                 ? `Còn ${waitingCount} người chưa nghe xong bài này.`
                 : 'Tất cả đã nghe xong. Đang chuyển bài...'}
             </p>
             {waitingSeconds > 3 && (
-              <p className="text-[11px] text-red-400/90 mt-2 font-mono bg-red-500/10 px-2 py-0.5 rounded border border-red-500/20">
+              <p className="text-xs text-status-danger mt-2 font-mono tabular-nums bg-status-danger/10 px-2.5 py-1 rounded-md border border-status-danger/25">
                 Sẽ tự động chuyển bài sau {Math.max(0, 15 - waitingSeconds)}s
               </p>
             )}
-            <p className="text-[10px] text-purple-400 mt-3 font-mono">
+            <p className="text-xs text-[#A8A49C] mt-3 font-mono">
               Timeline chung • Chờ người cuối cùng
             </p>
           </div>
@@ -627,32 +668,34 @@ export default function YoutubePlayer({
         {/* Loading / Buffering Overlay */}
         {(videoId && (isBuffering || !playerReady)) && !isWaitingForOthers && !isAutoplayBlocked && (
           <div
-            className={`absolute inset-0 flex flex-col items-center justify-center z-25 animate-fade-in ${apiError ? '' : 'pointer-events-none'}`}
-            style={{ background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(8px)' }}
+            className={`absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/75 backdrop-blur-sm z-30 p-6 text-center ${
+              apiError ? '' : 'pointer-events-none'
+            }`}
           >
             {apiError ? (
               <>
-                <div className="w-12 h-12 rounded-full border-2 border-red-500/50 flex items-center justify-center mb-3 text-red-400">
-                  <span className="text-xl">!</span>
+                <div className="w-12 h-12 rounded-full bg-status-danger/10 border border-status-danger/40 flex items-center justify-center mb-3 text-status-danger">
+                  <AlertCircle size={24} />
                 </div>
-                <h3 className="font-semibold text-sm text-red-400 mb-2">Không thể tải YouTube API</h3>
-                <p className="text-xs text-neutral-300 max-w-xs text-center mb-4 leading-relaxed">
+                <h3 className="font-semibold text-sm text-status-danger mb-2">Không thể tải YouTube API</h3>
+                <p className="text-xs text-[#A8A49C] max-w-xs text-center mb-4 leading-relaxed">
                   Quá trình kết nối quá lâu. Vui lòng kiểm tra mạng hoặc thử lại.
                 </p>
                 <button
+                  type="button"
                   onClick={() => {
                     setApiError(false);
                     setRetryCount(r => r + 1);
                   }}
-                  className="px-4 py-2 bg-purple-500 hover:bg-purple-600 text-white text-xs font-semibold rounded-lg transition-colors pointer-events-auto cursor-pointer"
+                  className="px-4 py-2 bg-accent hover:bg-accent-hover text-accent-fg text-xs font-semibold rounded-lg transition-colors pointer-events-auto cursor-pointer min-h-[36px]"
                 >
                   Thử lại ngay
                 </button>
               </>
             ) : (
               <>
-                <div className="w-12 h-12 rounded-full border-4 border-purple-500/30 border-t-purple-500 animate-spin mb-3"></div>
-                <h3 className="font-semibold text-sm text-white">Đang tải nhạc...</h3>
+                <div className="w-10 h-10 rounded-full border-[3px] border-accent/25 border-t-accent animate-spin mb-3" />
+                <h3 className="font-medium text-sm text-[#F5F3EE]">Đang tải nhạc...</h3>
               </>
             )}
           </div>
@@ -674,7 +717,7 @@ export default function YoutubePlayer({
         ))}
 
         {/* YouTube Iframe wrapper - styled according to viewMode */}
-        <div 
+        <div
           className={viewMode === 'video' && videoId ? 'w-full h-full relative z-10' : 'pointer-events-none'}
           style={viewMode === 'video' && videoId ? {} : {
             width: '1px',
@@ -688,122 +731,110 @@ export default function YoutubePlayer({
           <div className="w-full h-full">
             <div ref={containerRef} id={playerContainerId} className="w-full h-full pointer-events-none" />
           </div>
-          <div className="absolute inset-0 z-20 bg-transparent cursor-default" />
+          <button
+            type="button"
+            className={`absolute inset-0 z-20 h-full w-full appearance-none border-0 bg-transparent p-0 ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+            onClick={onTogglePlayback}
+            disabled={!isHost || !videoId}
+            aria-label="Tạm dừng hoặc phát tiếp video"
+            title={isHost ? 'Nhấn để tạm dừng hoặc phát tiếp' : 'Chỉ chủ phòng điều khiển phát nhạc'}
+          />
         </div>
 
         {/* Empty Room State */}
         {!videoId && (
           <div className="flex flex-col items-center justify-center text-center z-10">
-            <div className="w-16 h-16 rounded-full bg-purple-500/10 border border-purple-500/20 flex items-center justify-center mb-4 text-purple-400 animate-spin-slow">
+            <div className="w-16 h-16 rounded-full bg-accent-soft border border-accent/25 flex items-center justify-center mb-4 text-accent">
               <Music size={28} />
             </div>
-            <h3 className="font-bold text-lg text-white mb-1.5">Phòng Đang Trống Nhạc</h3>
-            <p className="text-xs text-neutral-400 max-w-xs leading-relaxed">
-              Gõ lệnh <code className="bg-white/5 px-1 py-0.5 rounded text-cyan-400">/play &lt;link&gt;</code> hoặc tìm kiếm nhạc phía trên để phát cùng mọi người!
+            <h3 className="font-semibold text-lg text-[#F5F3EE] mb-1.5">Phòng Đang Trống Nhạc</h3>
+            <p className="text-xs text-[#A8A49C] max-w-xs leading-relaxed">
+              Gõ lệnh <code className="bg-white/10 px-1.5 py-0.5 rounded font-mono text-accent">/play &lt;link&gt;</code> hoặc tìm kiếm nhạc phía trên để phát cùng mọi người!
             </p>
           </div>
         )}
 
         {/* Vinyl & Visualizer shown ONLY in audio mode */}
         {videoId && viewMode === 'audio' && (
-          <div className="flex flex-col items-center justify-center w-full h-full relative z-10 animate-fade-in">
+          <div className="flex flex-col items-center justify-center w-full h-full relative z-10">
             {/* Spinning Vinyl Record */}
-            <div className="relative mb-6 group">
-              <div 
-                className={`absolute inset-0 rounded-full blur-xl transition-all duration-1000 ${
-                  isPlaying ? 'bg-purple-500/20 scale-125 opacity-100' : 'bg-transparent scale-100 opacity-0'
-                }`}
-              />
-              <div 
-                className={`w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-[#08070e] border-4 border-[#242135] shadow-2xl flex items-center justify-center relative overflow-hidden ${
+            <div className="relative mb-6">
+              <div
+                className={`w-36 h-36 sm:w-44 sm:h-44 rounded-full bg-[#141316] border-4 border-[#27272E] flex items-center justify-center relative overflow-hidden ${
                   isPlaying && !isBuffering ? 'animate-spin-slow' : ''
                 }`}
-                style={{
-                  boxShadow: '0 0 40px rgba(139, 92, 246, 0.15), inset 0 0 20px rgba(0,0,0,0.8)'
-                }}
               >
-                <div className="absolute inset-2 rounded-full border border-neutral-800/40 opacity-50" />
-                <div className="absolute inset-6 rounded-full border border-neutral-800/40 opacity-50" />
-                <div className="absolute inset-10 rounded-full border border-neutral-800/40 opacity-50" />
-                <div className="absolute inset-14 rounded-full border border-neutral-800/40 opacity-50" />
-                <div className="w-12 h-12 rounded-full bg-gradient-to-tr from-purple-600 to-pink-500 flex items-center justify-center border-2 border-[#08070e] z-10">
-                  <Music size={16} className="text-white animate-pulse" />
+                <div className="absolute inset-2 rounded-full border border-[#F5F3EE]/[0.06]" />
+                <div className="absolute inset-6 rounded-full border border-[#F5F3EE]/[0.06]" />
+                <div className="absolute inset-10 rounded-full border border-[#F5F3EE]/[0.06]" />
+                <div className="absolute inset-14 rounded-full border border-[#F5F3EE]/[0.06]" />
+                <div className="w-12 h-12 rounded-full bg-accent text-accent-fg flex items-center justify-center border-2 border-[#141316] z-10">
+                  <Music size={16} />
                 </div>
               </div>
             </div>
 
             {/* Simulated Equalizer Waveform Bars */}
-            <div className="flex items-end gap-1 h-12 mt-2 w-full justify-center max-w-sm px-4">
+            <div className="flex items-end gap-1 h-12 mt-2 w-full justify-center max-w-sm px-4" aria-hidden="true">
               {Array.from({ length: 24 }).map((_, i) => {
                 const delay = `${(i * 0.08).toFixed(2)}s`;
-                const barHeight = 20 + ((i * 37) % 75);
                 const animationDuration = `${(0.5 + ((i * 13) % 8) / 10).toFixed(2)}s`;
                 return (
                   <div
                     key={i}
-                    className={`w-1 rounded-full transition-all duration-300 ${
-                      isPlaying 
-                        ? 'bg-gradient-to-t from-purple-500 to-cyan-400' 
-                        : 'bg-neutral-800 h-1'
+                    className={`h-10 w-1 rounded-full origin-bottom transition-transform duration-300 motion-reduce:!animate-none ${
+                      isPlaying ? 'bg-accent/80' : 'bg-[#27272E]'
                     }`}
-                    style={isPlaying ? {
-                      height: `${barHeight}%`,
-                      animation: `equalize ${animationDuration} ease-in-out ${delay} infinite alternate`
-                    } : {}}
+                    style={
+                      isPlaying
+                        ? {
+                            animation: `equalize ${animationDuration} ease-in-out ${delay} infinite alternate`,
+                          }
+                        : {
+                            transform: 'scaleY(0.2)',
+                          }
+                    }
                   />
                 );
               })}
             </div>
-            
-            <p className="text-[11px] text-neutral-400 font-mono tracking-wider mt-4 flex items-center gap-1.5 bg-purple-500/10 px-3 py-1 rounded-full border border-purple-500/20">
-              <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
-              {isPlaying ? 'ON AIR' : 'PAUSED'}
-            </p>
+
+            <div className="text-xs text-ink-secondary font-mono tracking-wider mt-4 flex items-center gap-2 bg-elevated border border-line-subtle px-3 py-1 rounded-full">
+              <span className={`w-2 h-2 rounded-full ${isPlaying ? 'bg-status-live animate-pulse' : 'bg-status-warn'}`} />
+              <span>{isPlaying ? 'ON AIR' : 'PAUSED'}</span>
+            </div>
           </div>
         )}
       </div>
 
-      {/* UINIFIED TIMELINE & VOLUME CONTROL BAR */}
+      {/* UNIFIED TIMELINE & VOLUME CONTROL BAR */}
       {videoId && (
-        <div 
-          className="bg-white-02 border border-white-5 rounded-xl flex-shrink-0 transition-all px-4 py-3"
-          style={{
-            display: 'flex',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '20px',
-          }}
-        >
-          
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-5 bg-surface border border-line-subtle rounded-xl px-4 py-2.5 shrink-0">
           {/* TIMELINE COMPONENT */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             {/* Current Time */}
-            <span className="text-xs font-mono tabular-nums text-neutral-400 select-none shrink-0" style={{ fontSize: '11px' }}>
-              {formatTime(currentTime)}
+            <span className="text-xs font-mono tabular-nums text-ink-secondary select-none shrink-0">
+              {formatTime(sliderTime)}
             </span>
 
             {/* Slider track */}
-            <div className="relative flex-1 group">
-              <div
-                className="w-full rounded-full overflow-hidden relative"
-                style={{ height: '6px', backgroundColor: 'rgba(255,255,255,0.08)' }}
-              >
+            <div
+              className={`relative flex-1 group ${isHost ? 'cursor-pointer' : 'cursor-default'}`}
+              title={isHost ? 'Kéo để tua video' : 'Chỉ chủ phòng được tua video'}
+            >
+              <div className="w-full h-1.5 rounded-full bg-subtle overflow-hidden relative">
                 {activeDurationSeconds > 0 ? (
                   <div
-                    className="h-full rounded-full transition-all duration-500 ease-linear"
+                    className="h-full w-full rounded-full bg-accent origin-left"
                     style={{
-                      width: `${Math.min(100, (currentTime / activeDurationSeconds) * 100)}%`,
-                      background: 'linear-gradient(to right, #a855f7, #06b6d4)',
-                      boxShadow: '0 0 8px rgba(168,85,247,0.6)'
+                      transform: `scaleX(${progressRatio})`,
                     }}
                   />
                 ) : (
                   <div
-                    className="h-full rounded-full w-1/3 absolute"
+                    className="h-full rounded-full w-1/3 absolute bg-accent/60"
                     style={{
-                      background: 'linear-gradient(to right, transparent, #a855f7, transparent)',
-                      animation: 'shimmerProgress 2s ease-in-out infinite'
+                      animation: 'shimmerProgress 2s ease-in-out infinite',
                     }}
                   />
                 )}
@@ -811,36 +842,53 @@ export default function YoutubePlayer({
 
               {activeDurationSeconds > 0 && (
                 <div
-                  className="absolute top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-white shadow-lg border-2 border-purple-400 pointer-events-none"
+                  className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-ink-primary border-2 border-accent pointer-events-none shadow-sm"
                   style={{
-                    left: `clamp(0px, calc(${Math.min(100, (currentTime / activeDurationSeconds) * 100)}% - 6px), calc(100% - 12px))`,
-                    transition: 'left 0.5s linear',
-                    boxShadow: '0 0 8px rgba(168,85,247,0.8)'
+                    left: `clamp(0px, calc(${progressRatio * 100}% - 7px), calc(100% - 14px))`,
                   }}
                 />
               )}
+
+              <input
+                type="range"
+                min={0}
+                max={activeDurationSeconds}
+                step={1}
+                value={sliderTime}
+                disabled={!isHost || activeDurationSeconds <= 0}
+                onChange={handleSeekPreviewChange}
+                onPointerUp={commitSeek}
+                onKeyUp={commitSeek}
+                onBlur={commitSeek}
+                aria-label="Tua video"
+                aria-valuetext={`${formatTime(sliderTime)} / ${activeDurationFormatted || '--:--'}`}
+                style={{ touchAction: 'none' }}
+                className="absolute inset-x-0 top-1/2 z-10 h-10 w-full -translate-y-1/2 opacity-0 disabled:cursor-default cursor-pointer touch-none"
+                title={isHost ? 'Kéo để tua video (chỉ chủ phòng)' : 'Chỉ chủ phòng được tua video'}
+              />
             </div>
 
             {/* Total Duration */}
-            <span className="text-xs font-mono tabular-nums text-neutral-500 select-none shrink-0" style={{ fontSize: '11px' }}>
+            <span className="text-xs font-mono tabular-nums text-ink-secondary select-none shrink-0">
               {activeDurationFormatted || '--:--'}
             </span>
           </div>
 
           {/* VOLUME COMPONENT */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0, width: '160px', borderLeft: '1px solid rgba(255,255,255,0.1)', paddingLeft: '12px' }}>
+          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-44 sm:border-l sm:border-line-subtle sm:pl-3">
             <button
+              type="button"
               onClick={toggleMute}
-              className="flex items-center justify-center text-neutral-400 w-7 h-7 rounded-lg transition-colors hover:text-white"
-              style={{ cursor: 'pointer', background: 'rgba(255,255,255,0.05)' }}
+              className="flex items-center justify-center text-ink-secondary hover:text-ink-primary bg-elevated hover:bg-subtle border border-line-subtle w-9 h-9 rounded-lg transition-colors cursor-pointer shrink-0"
+              aria-label={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
               title={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
             >
               {isMuted || volume === 0 ? (
-                <VolumeX size={14} />
+                <VolumeX size={16} />
               ) : volume < 50 ? (
-                <Volume1 size={14} />
+                <Volume1 size={16} />
               ) : (
-                <Volume2 size={14} />
+                <Volume2 size={16} />
               )}
             </button>
             <input
@@ -849,20 +897,18 @@ export default function YoutubePlayer({
               max="100"
               value={isMuted ? 0 : volume}
               onChange={handleVolumeChange}
-              className="flex-1 rounded-full appearance-none outline-none"
+              aria-label="Âm lượng"
+              className="flex-1 h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--accent)]"
               style={{
-                cursor: 'pointer',
-                height: '4px',
-                background: `linear-gradient(to right, #a855f7 ${isMuted ? 0 : volume}%, rgba(255,255,255,0.1) ${isMuted ? 0 : volume}%)`,
-                accentColor: '#a855f7',
+                background: `linear-gradient(to right, var(--accent) ${isMuted ? 0 : volume}%, var(--bg-subtle) ${isMuted ? 0 : volume}%)`,
+                accentColor: 'var(--accent)',
               }}
               title={`Âm lượng: ${isMuted ? 0 : volume}%`}
             />
-            <span className="text-xs text-neutral-400 font-mono text-right shrink-0" style={{ fontSize: '10px', width: '36px' }}>
+            <span className="text-xs text-ink-secondary font-mono tabular-nums text-right shrink-0 w-9">
               {isMuted ? 0 : volume}%
             </span>
           </div>
-
         </div>
       )}
     </div>

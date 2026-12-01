@@ -69,7 +69,11 @@ export function useQueue({
   }, [queue, isPlaying, storageKey]);
 
   const handleAddVideo = async (video: { videoId: string; title: string; thumbnailUrl: string; duration?: string }) => {
-    if (!channelRef.current) return;
+    const channel = channelRef.current;
+    if (!channel) {
+      throw new Error('Kết nối phòng chưa sẵn sàng. Vui lòng thử lại sau giây lát.');
+    }
+
     const newItem: PlaylistItem = {
       id: generateId(),
       videoId: video.videoId,
@@ -80,32 +84,33 @@ export function useQueue({
     };
     const newQueue = [...queueRef.current, newItem];
 
-    // FIX: Update DB with new queue
-    if (isSupabaseConfigured) {
-      await updateRoomInDb({ queue: newQueue });
-    }
-
-    channelRef.current.send({
+    // Update local state and other clients immediately. A slow database write
+    // should not leave the Add button spinning or delay playback.
+    setQueue(newQueue);
+    channel.send({
       type: 'broadcast',
       event: 'queue_update',
       payload: { queue: newQueue }
     });
-    setQueue(newQueue);
     broadcastSystemMessage(`🎵 ${username} đã thêm bài hát: "${video.title}" vào hàng đợi.`);
     showToast(`${username} vừa thêm 1 bài hát`);
 
     if (newQueue.length === 1) {
-      if (isSupabaseConfigured) {
-        await updateRoomInDb({ is_playing: true, seek_time: 0 });
-      }
-      channelRef.current.send({
+      setIsPlaying(true);
+      setSeekTime(0);
+      setTimeout(() => setSeekTime(null), 100);
+      channel.send({
         type: 'broadcast',
         event: 'playback_state',
         payload: { isPlaying: true, seekTime: 0, sentAt: Date.now() }
       });
-      setIsPlaying(true);
-      setSeekTime(0);
-      setTimeout(() => setSeekTime(null), 100);
+    }
+
+    if (isSupabaseConfigured) {
+      const updates = newQueue.length === 1
+        ? { queue: newQueue, is_playing: true, seek_time: 0 }
+        : { queue: newQueue };
+      void updateRoomInDb(updates);
     }
   };
 

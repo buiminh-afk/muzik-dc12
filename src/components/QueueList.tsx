@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { ListMusic, Disc, ArrowUpToLine, X, Music } from 'lucide-react';
-import { Card, CardBody, Button, Chip, Image, ScrollShadow } from "@nextui-org/react";
+import { ListMusic, Disc, ArrowUpToLine, X, Music, Play } from 'lucide-react';
 
 export interface PlaylistItem {
   id: string;
@@ -49,11 +48,13 @@ function QueueThumbnail({
   const imgSrc = candidates[candidateIndex];
 
   return (
-    <div className="relative w-20 aspect-video shrink-0 overflow-hidden rounded-md bg-black border border-default-100 flex items-center justify-center shadow-sm">
+    <div className="relative w-20 aspect-video shrink-0 overflow-hidden rounded-md bg-[#0B0B0D] border border-line-subtle flex items-center justify-center">
       {imgSrc ? (
         <img
           src={imgSrc}
           alt=""
+          width={80}
+          height={45}
           className="h-full w-full object-cover"
           loading="lazy"
           onError={() => {
@@ -64,9 +65,9 @@ function QueueThumbnail({
         <div
           role="img"
           aria-label={`Không có ảnh bìa cho ${title}`}
-          className="flex h-full w-full items-center justify-center bg-content2 text-default-400"
+          className="flex h-full w-full items-center justify-center bg-subtle text-ink-muted"
         >
-          <Music size={20} />
+          <Music size={18} />
         </div>
       )}
     </div>
@@ -88,175 +89,160 @@ export default function QueueList({
     : -1;
 
   return (
-    <>
-      <style>{`
-        @keyframes equalize {
-          0%, 100% { transform: scaleY(0.4); }
-          50% { transform: scaleY(1); }
-        }
-        .music-bar {
-          width: 3px;
-          background-color: hsl(var(--nextui-secondary));
-          border-radius: 2px;
-          animation: equalize 1s ease-in-out infinite;
-          transform-origin: bottom;
-        }
-        .music-bar-paused {
-          animation-play-state: paused !important;
-        }
-      `}</style>
-      <div className="flex flex-col h-full w-full">
-        <div className="flex items-center gap-2 mb-4 shrink-0 px-2 select-none">
-          <ListMusic size={20} className="text-secondary" />
-          <span className="text-xs font-bold uppercase tracking-wider text-default-500 flex-1">
-            Hàng Đợi ({queue.length})
-          </span>
-        </div>
+    <div className="flex flex-col h-full w-full min-h-0">
+      <div className="flex items-center gap-2 mb-3 shrink-0 px-1 select-none">
+        <ListMusic size={18} className="text-accent shrink-0" />
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary flex-1">
+          Hàng đợi ({queue.length})
+        </h3>
+      </div>
 
-        <ScrollShadow className="flex-1 flex flex-col gap-3 pr-2">
-          {queue.length === 0 ? (
-            <Card className="flex-1 flex flex-col items-center justify-center text-center bg-content1 border-dashed border-2 border-default-200 min-h-[160px] select-none" shadow="none">
-              <CardBody className="flex items-center justify-center flex-col py-8">
-                <Disc size={32} className="text-default-400 mb-3 animate-spin-slow" />
-                <p className="text-sm text-default-500">Chưa có bài hát nào trong hàng đợi</p>
-              </CardBody>
-            </Card>
-          ) : (
-            queue.map((item, index) => {
+      <div className="flex-1 min-h-0 overflow-y-auto pr-1">
+        {queue.length === 0 ? (
+          <div className="flex flex-col items-center justify-center border border-dashed border-line-strong bg-elevated/40 rounded-xl p-8 text-center min-h-[160px] select-none">
+            <Disc size={30} className="text-ink-muted mb-3 animate-spin-slow" />
+            <p className="text-sm text-ink-secondary">Chưa có bài hát nào trong hàng đợi</p>
+          </div>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {queue.map((item, index) => {
               const isPlayingNow = item.id === currentItemId;
               const isNextUp = currentIndex >= 0 ? index === currentIndex + 1 : index === 0;
 
               return (
-                <div
+                <li
                   key={item.id}
-                  onClick={() => {
-                    if (isHost && !isPlayingNow) {
-                      onPlayItem(item.id);
-                    }
-                  }}
-                  className={`rounded-lg group relative flex flex-row items-center gap-4 px-4 py-3 w-full shrink-0 text-left border transition-all duration-200 ${
-                    isHost && !isPlayingNow ? 'cursor-pointer' : ''
-                  } ${
+                  className={`group relative flex items-center gap-2 rounded-xl border px-3 py-2.5 w-full shrink-0 transition-colors ${
                     isPlayingNow
-                      ? 'bg-secondary/10 border-secondary/30 shadow-sm'
-                      : 'bg-content2 border-transparent hover:bg-content3 hover:border-default-100 shadow-none'
+                      ? 'bg-accent-soft border-accent/40'
+                      : 'bg-surface border-line-subtle hover:bg-elevated hover:border-line-strong'
                   }`}
                 >
-                  <div className="w-6 shrink-0 flex items-center justify-center select-none">
-                    <span className={`text-sm transition-colors ${
-                      isPlayingNow ? 'text-secondary font-bold' : 'text-default-400 font-semibold group-hover:text-default-foreground'
-                    }`}>
+                  <button
+                    type="button"
+                    disabled={!isHost || isPlayingNow}
+                    onClick={() => onPlayItem(item.id)}
+                    className={`flex-1 min-w-0 flex items-center gap-3 text-left rounded-lg ${
+                      isHost && !isPlayingNow ? 'cursor-pointer' : 'cursor-default'
+                    }`}
+                  >
+                    <span
+                      className={`w-6 shrink-0 text-center text-xs font-mono tabular-nums select-none transition-colors ${
+                        isPlayingNow
+                          ? 'text-accent font-bold'
+                          : 'text-ink-muted font-semibold group-hover:text-ink-primary'
+                      }`}
+                    >
                       {index + 1}
                     </span>
-                  </div>
 
-                  <QueueThumbnail
-                    videoId={item.videoId}
-                    title={item.title}
-                    rawThumbnail={item.thumbnail}
-                  />
-
-                  <div className="flex-1 min-w-0 overflow-hidden flex flex-col justify-center items-start text-left gap-1">
-                    <h4
-                      className={`text-sm leading-snug truncate block w-full ${
-                        isPlayingNow
-                          ? 'font-bold text-secondary'
-                          : isNextUp
-                          ? 'font-semibold text-cyan-400'
-                          : 'font-semibold text-default-600 group-hover:text-foreground'
-                      }`}
+                    <QueueThumbnail
+                      videoId={item.videoId}
                       title={item.title}
-                    >
-                      {item.title}
-                    </h4>
+                      rawThumbnail={item.thumbnail}
+                    />
 
-                    <div className="text-xs text-default-500 flex items-center gap-2 flex-wrap">
-                      {isNextUp && <span className="text-cyan-400 select-none font-medium">▶ Tiếp theo •</span>}
-                      <span>Thêm bởi <span className="text-default-foreground font-medium">{item.addedBy}</span></span>
-                      {item.duration && (
-                        <span className="text-default-400 select-none">• {item.duration}</span>
-                      )}
-                      {isPlayingNow && (
-                        <Chip
-                          size="sm"
-                          color={isPlaying ? "success" : "warning"}
-                          variant="flat"
-                          className="h-4 text-[9px] px-1 font-bold uppercase tracking-wider"
-                          classNames={{ content: "px-1" }}
-                        >
-                          <div className="flex items-center gap-1">
-                            <span className={`w-1.5 h-1.5 rounded-full ${isPlaying ? 'bg-success animate-pulse' : 'bg-warning'}`} />
+                    <div className="flex-1 min-w-0 overflow-hidden flex flex-col justify-center gap-1">
+                      <span
+                        className={`text-sm leading-snug truncate block w-full ${
+                          isPlayingNow
+                            ? 'font-semibold text-accent'
+                            : 'font-semibold text-ink-primary'
+                        }`}
+                        title={item.title}
+                      >
+                        {item.title}
+                      </span>
+
+                      <div className="text-xs text-ink-secondary flex items-center gap-2 flex-wrap">
+                        {isNextUp && (
+                          <span className="inline-flex items-center gap-1 bg-elevated border border-line-subtle text-ink-secondary text-xs font-medium px-2 py-0.5 rounded-full select-none">
+                            <Play size={11} className="text-accent" />
+                            Tiếp theo
+                          </span>
+                        )}
+                        <span className="truncate">
+                          Thêm bởi <span className="text-ink-primary font-medium">{item.addedBy}</span>
+                        </span>
+                        {item.duration && (
+                          <span className="text-ink-muted font-mono tabular-nums select-none">
+                            • {item.duration}
+                          </span>
+                        )}
+                        {isPlayingNow && (
+                          <span
+                            className={`inline-flex items-center gap-1.5 text-xs font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full border ${
+                              isPlaying
+                                ? 'bg-status-live/10 text-status-live border-status-live/30'
+                                : 'bg-status-warn/10 text-status-warn border-status-warn/30'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isPlaying ? 'bg-status-live animate-pulse' : 'bg-status-warn'
+                              }`}
+                            />
                             {isPlaying ? 'ON AIR' : 'PAUSED'}
-                          </div>
-                        </Chip>
-                      )}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  </button>
 
-                  <div className="shrink-0 flex items-center pl-2 select-none">
+                  <div className="shrink-0 flex items-center gap-1 select-none">
                     {isPlayingNow ? (
                       <div className="flex items-center gap-1.5">
-                        <div className="flex items-end justify-center gap-1 w-8 h-5 mr-1 group-hover:hidden">
-                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ width: '4px', animationDelay: '0s' }} />
-                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ width: '4px', animationDelay: '0.3s' }} />
-                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ width: '4px', animationDelay: '0.6s' }} />
-                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ width: '4px', animationDelay: '0.2s' }} />
+                        <div className="flex items-end justify-center gap-1 w-7 h-4 mr-0.5" aria-hidden="true">
+                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ animationDelay: '0s' }} />
+                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ animationDelay: '0.3s' }} />
+                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ animationDelay: '0.6s' }} />
+                          <div className={`music-bar h-full ${!isPlaying ? 'music-bar-paused' : ''}`} style={{ animationDelay: '0.2s' }} />
                         </div>
                         {(isHost || item.addedBy === username) && (
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            color="danger"
-                            variant="light"
-                            className="hidden group-hover:flex"
-                            onPress={(e) => {
-                              onRemoveItem(item.id);
-                            }}
+                          <button
+                            type="button"
+                            onClick={() => onRemoveItem(item.id)}
+                            aria-label={`Xóa ${item.title} khỏi hàng đợi`}
                             title="Xóa khỏi hàng đợi"
+                            className="h-9 w-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-secondary hover:text-status-danger hover:bg-status-danger/10 transition-[opacity,color,background-color] opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 cursor-pointer"
                           >
                             <X size={16} />
-                          </Button>
+                          </button>
                         )}
                       </div>
                     ) : (
-                      <div className="flex items-center gap-1 opacity-60 group-hover:opacity-100 transition-opacity">
+                      <div className="flex items-center gap-1">
                         {isHost && !isNextUp && (
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            color="secondary"
-                            variant="light"
-                            onPress={(e) => {
-                              onMoveNext(item.id);
-                            }}
+                          <button
+                            type="button"
+                            onClick={() => onMoveNext(item.id)}
+                            aria-label={`Đưa ${item.title} lên phát tiếp`}
                             title="Đưa lên phát tiếp"
+                            className="h-9 w-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-secondary hover:text-accent hover:bg-accent-soft transition-colors cursor-pointer"
                           >
                             <ArrowUpToLine size={16} />
-                          </Button>
+                          </button>
                         )}
                         {(isHost || item.addedBy === username) && (
-                          <Button
-                            isIconOnly
-                            size="sm"
-                            color="danger"
-                            variant="light"
-                            onPress={(e) => {
-                              onRemoveItem(item.id);
-                            }}
+                          <button
+                            type="button"
+                            onClick={() => onRemoveItem(item.id)}
+                            aria-label={`Xóa ${item.title} khỏi hàng đợi`}
                             title="Xóa khỏi hàng đợi"
+                            className="h-9 w-9 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-ink-secondary hover:text-status-danger hover:bg-status-danger/10 transition-colors cursor-pointer"
                           >
                             <X size={16} />
-                          </Button>
+                          </button>
                         )}
                       </div>
                     )}
                   </div>
-                </div>
+                </li>
               );
-            })
-          )}
-        </ScrollShadow>
+            })}
+          </ul>
+        )}
       </div>
-    </>
+    </div>
   );
 }

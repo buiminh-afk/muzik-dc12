@@ -1,29 +1,50 @@
 import type { Config } from "tailwindcss";
-import { nextui } from "@nextui-org/react";
 
 const config: Config = {
   content: [
     "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
     "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-    "./node_modules/@nextui-org/theme/dist/**/*.{js,ts,jsx,tsx}",
   ],
-  theme: {
-    extend: {},
-  },
   darkMode: "class",
-  plugins: [
-    nextui({
-      themes: {
-        light: {
-          colors: {
-            background: "#f4f4f5", // Màu nền dịu hơn thay vì trắng tinh
-            foreground: "#11181C", // Text đen dịu mắt
-            content1: "#ffffff", // Giữ nền trắng tinh cho các Card để tạo chiều sâu
-          },
+  theme: {
+    extend: {
+      colors: {
+        canvas: "var(--bg-canvas)",
+        surface: "var(--bg-surface)",
+        elevated: "var(--bg-elevated)",
+        subtle: "var(--bg-subtle)",
+        ink: {
+          primary: "var(--text-primary)",
+          secondary: "var(--text-secondary)",
+          muted: "var(--text-muted)",
+        },
+        line: {
+          subtle: "var(--border-subtle)",
+          strong: "var(--border-strong)",
+        },
+        accent: {
+          DEFAULT: "var(--accent)",
+          hover: "var(--accent-hover)",
+          soft: "var(--accent-soft)",
+          fg: "var(--accent-fg)",
+        },
+        status: {
+          live: "var(--status-live)",
+          warn: "var(--status-warn)",
+          danger: "var(--status-danger)",
         },
       },
-    }),
-  ],
+      fontFamily: {
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "monospace"],
+      },
+      animation: {
+        "spin-slow": "spinSlow 14s linear infinite",
+      },
+    },
+  },
+  plugins: [],
 };
+
 export default config;
