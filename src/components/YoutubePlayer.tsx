@@ -875,7 +875,7 @@ export default function YoutubePlayer({
           </div>
 
           {/* VOLUME COMPONENT */}
-          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-44 sm:border-l sm:border-line-subtle sm:pl-3">
+          <div className="flex items-center gap-2.5 shrink-0 w-full sm:w-52 sm:border-l sm:border-line-subtle sm:pl-3">
             <button
               type="button"
               onClick={toggleMute}
@@ -898,14 +898,14 @@ export default function YoutubePlayer({
               value={isMuted ? 0 : volume}
               onChange={handleVolumeChange}
               aria-label="Âm lượng"
-              className="flex-1 h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--accent)]"
+              className="flex-1 min-w-0 h-1.5 rounded-full appearance-none cursor-pointer accent-[var(--accent)]"
               style={{
                 background: `linear-gradient(to right, var(--accent) ${isMuted ? 0 : volume}%, var(--bg-subtle) ${isMuted ? 0 : volume}%)`,
                 accentColor: 'var(--accent)',
               }}
               title={`Âm lượng: ${isMuted ? 0 : volume}%`}
             />
-            <span className="text-xs text-ink-secondary font-mono tabular-nums text-right shrink-0 w-9">
+            <span className="text-xs text-ink-secondary font-mono tabular-nums text-right shrink-0 w-10">
               {isMuted ? 0 : volume}%
             </span>
           </div>
