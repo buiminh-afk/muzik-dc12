@@ -6,6 +6,7 @@ import { Music, Volume2, VolumeX, Volume1, Hourglass, AlertCircle } from 'lucide
 
 interface YoutubePlayerProps {
   roomId: string;
+  itemId?: string | null;
   videoId: string | null;
   isPlaying: boolean;
   seekTime: number | null;
@@ -130,6 +131,7 @@ function loadYoutubeAPI(): Promise<any> {
 
 export default function YoutubePlayer({
   roomId,
+  itemId = null,
   videoId,
   isPlaying,
   seekTime,
@@ -196,13 +198,17 @@ export default function YoutubePlayer({
     };
   }, [isAutoplayBlocked, playerReady]);
 
-  // Reset ended trigger when videoId changes
+  const trackKey = itemId || videoId || null;
+  const lastLoadedTrackKeyRef = useRef<string | null>(null);
+
+  // Reset ended trigger when queue item or videoId changes
   useEffect(() => {
     endedTriggeredRef.current = null;
-  }, [videoId]);
+  }, [trackKey]);
 
   // Use refs to store changing props to avoid stale closures in player callbacks
   const latestProps = useRef({
+    trackKey,
     videoId,
     isPlaying,
     seekTime,
@@ -214,6 +220,7 @@ export default function YoutubePlayer({
 
   useEffect(() => {
     latestProps.current = {
+      trackKey,
       videoId,
       isPlaying,
       seekTime,
@@ -222,7 +229,7 @@ export default function YoutubePlayer({
       onVideoTitleLoaded,
       onTimeUpdate,
     };
-  }, [videoId, isPlaying, seekTime, onPlayerStateChange, onVideoEnded, onVideoTitleLoaded, onTimeUpdate]);
+  }, [trackKey, videoId, isPlaying, seekTime, onPlayerStateChange, onVideoEnded, onVideoTitleLoaded, onTimeUpdate]);
 
   // Convert duration string (e.g., "03:45" or "01:15:30") to seconds
   const parseDurationToSeconds = (durationStr?: string): number => {
@@ -293,6 +300,7 @@ export default function YoutubePlayer({
               
               const currentVideoId = latestProps.current.videoId;
               if (currentVideoId) {
+                lastLoadedTrackKeyRef.current = latestProps.current.trackKey;
                 const currentSeekTime = latestProps.current.seekTime;
                 if (initialSeekRef.current !== null) {
                   event.target.seekTo(initialSeekRef.current, true);
@@ -371,6 +379,16 @@ export default function YoutubePlayer({
                 }
 
                 if (event.data === YT.PlayerState.PAUSED) {
+                  const dur = event.target.getDuration?.() ?? 0;
+                  const activeKey = latestProps.current.trackKey;
+                  if (dur > 0 && current >= dur - 1.5 && activeKey) {
+                    if (endedTriggeredRef.current !== activeKey) {
+                      endedTriggeredRef.current = activeKey;
+                      latestProps.current.onVideoEnded();
+                    }
+                    return;
+                  }
+
                   latestProps.current.onPlayerStateChange('PAUSED', current);
                   
                   // Revert manual pause if app state is playing
@@ -383,8 +401,10 @@ export default function YoutubePlayer({
                 setIsBuffering(true);
               } else if (event.data === YT.PlayerState.ENDED) {
                 setIsBuffering(false);
-                if (currentVideoId && endedTriggeredRef.current !== currentVideoId) {
-                  endedTriggeredRef.current = currentVideoId;
+                reloadingRef.current = false;
+                const activeKey = latestProps.current.trackKey;
+                if (activeKey && endedTriggeredRef.current !== activeKey) {
+                  endedTriggeredRef.current = activeKey;
                   latestProps.current.onVideoEnded();
                 }
               }
@@ -449,7 +469,8 @@ export default function YoutubePlayer({
     const data = player.getVideoData?.();
     const currentVideoId = data?.video_id ?? '';
 
-    if (currentVideoId !== videoId) {
+    if (currentVideoId !== videoId || lastLoadedTrackKeyRef.current !== trackKey) {
+      lastLoadedTrackKeyRef.current = trackKey;
       setIsAutoplayBlocked(false); // Reset trạng thái chặn autoplay khi chuyển bài
       setIsBuffering(true); // Indicate loading for new video
       const startSeconds = seekTime ?? 0;
@@ -468,7 +489,7 @@ export default function YoutubePlayer({
         });
       }
     }
-  }, [videoId, playerReady]);
+  }, [videoId, trackKey, playerReady]);
 
   // A forced room sync should seek directly when the player is healthy on the
   // same video, and only reload the iframe if it is on a different video or stalled.
@@ -581,12 +602,14 @@ export default function YoutubePlayer({
         setCurrentTime(Math.floor(time));
         latestProps.current.onTimeUpdate?.(time);
 
-        // Fallback: If time reaches near the end but YouTube's ENDED event didn't trigger
+        // Fallback: If time reaches near the end or player is ENDED (0)
         // (especially common in hidden iframe / Audio Only mode, or background tabs)
         const dur = player.getDuration() || totalDurationSeconds;
-        if (dur > 0 && time >= dur - 1.5) {
-          if (endedTriggeredRef.current !== videoId) {
-            endedTriggeredRef.current = videoId;
+        const state = player.getPlayerState?.();
+        const activeKey = latestProps.current.trackKey;
+        if (!reloadingRef.current && activeKey && (state === 0 || (dur > 0 && time >= dur - 1.5))) {
+          if (endedTriggeredRef.current !== activeKey) {
+            endedTriggeredRef.current = activeKey;
             latestProps.current.onVideoEnded();
           }
         }

@@ -664,8 +664,6 @@ export default function RoomClient({ roomId }: RoomClientProps) {
   };
 
   const handleVideoEnded = () => {
-    if (!channelRef.current) return;
-    const me = getCurrentUser(usersRef.current);
     const activeVideo = queueRef.current.length > 0 ? queueRef.current[0] : null;
     const activeItemId = activeVideo ? activeVideo.id : null;
     if (!activeItemId) return;
@@ -677,9 +675,12 @@ export default function RoomClient({ roomId }: RoomClientProps) {
     const isCurrentHost = activeUsers.find(u => u.clientId === clientIdRef.current)?.isHost;
 
     if (activeUsers.length <= 1) {
-      playNextSong();
+      void playNextSong();
       return;
     }
+
+    if (!channelRef.current) return;
+    const me = getCurrentUser(usersRef.current);
 
     const timeoutMs = isCurrentHost ? 5000 : 8000;
 
@@ -1333,7 +1334,9 @@ export default function RoomClient({ roomId }: RoomClientProps) {
             >
               <YoutubePlayer
                 roomId={roomId}
+                itemId={currentVideo?.id || null}
                 videoId={currentVideo?.videoId || ""}
+                duration={currentVideo?.duration}
                 isPlaying={isPlaying}
                 seekTime={seekTime}
                 reloadToken={playerReloadToken}

@@ -244,15 +244,12 @@ export function useQueue({
     
     if (queueRef.current.length > 1) {
       const newQueue = queueRef.current.slice(1);
-      
-      if (isSupabaseConfigured) {
-        await updateRoomInDb({
-          queue: newQueue,
-          current_video_id: newQueue[0].videoId,
-          is_playing: true,
-          seek_time: 0
-        });
-      }
+
+      // Update local state and broadcast immediately so slow DB writes never stall auto-next
+      setQueue(newQueue);
+      setIsPlaying(true);
+      setSeekTime(0);
+      setTimeout(() => setSeekTime(null), 100);
       
       if (channelRef.current) {
         channelRef.current.send({
@@ -266,22 +263,22 @@ export function useQueue({
           payload: { isPlaying: true, seekTime: 0, sentAt: Date.now() }
         });
       }
-      
-      setQueue(newQueue);
-      setIsPlaying(true);
-      setSeekTime(0);
-      setTimeout(() => setSeekTime(null), 100);
-      
+
       broadcastSystemMessage(`🎵 Bài hát kết thúc. Đang tự động phát bài kế tiếp: "${newQueue[0].title}"`);
-    } else {
+
       if (isSupabaseConfigured) {
-        await updateRoomInDb({
-          queue: [],
-          current_video_id: null,
-          is_playing: false,
+        void updateRoomInDb({
+          queue: newQueue,
+          current_video_id: newQueue[0].videoId,
+          is_playing: true,
           seek_time: 0
         });
       }
+    } else {
+      setQueue([]);
+      setIsPlaying(false);
+      setSeekTime(0);
+      setTimeout(() => setSeekTime(null), 100);
       
       if (channelRef.current) {
         channelRef.current.send({
@@ -295,13 +292,17 @@ export function useQueue({
           payload: { isPlaying: false, seekTime: 0, sentAt: Date.now() }
         });
       }
-      
-      setQueue([]);
-      setIsPlaying(false);
-      setSeekTime(0);
-      setTimeout(() => setSeekTime(null), 100);
-      
+
       broadcastSystemMessage('🎵 Danh sách phát đã hết. Trình phát tạm dừng.');
+
+      if (isSupabaseConfigured) {
+        void updateRoomInDb({
+          queue: [],
+          current_video_id: null,
+          is_playing: false,
+          seek_time: 0
+        });
+      }
     }
   };
 
