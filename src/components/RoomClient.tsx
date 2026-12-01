@@ -1062,14 +1062,18 @@ export default function RoomClient({ roomId }: RoomClientProps) {
                     {visibleAvatars.map((u) => (
                       <span
                         key={u.presence_ref}
-                        className="w-7 h-7 rounded-full border-2 border-surface text-xs font-bold flex items-center justify-center text-ink-primary -ml-2 first:ml-0"
-                        style={{ backgroundColor: `${u.color}40`, borderColor: u.color }}
+                        className="relative w-7 h-7 rounded-full bg-surface ring-2 ring-surface -ml-2 first:ml-0 flex items-center justify-center overflow-hidden"
                       >
-                        {u.username.charAt(0).toUpperCase()}
+                        <span
+                          className="w-full h-full rounded-full border-2 text-xs font-bold flex items-center justify-center text-ink-primary"
+                          style={{ backgroundColor: `${u.color}28`, borderColor: u.color }}
+                        >
+                          {u.username.charAt(0).toUpperCase()}
+                        </span>
                       </span>
                     ))}
                     {extraUsersCount > 0 && (
-                      <span className="w-7 h-7 rounded-full border-2 border-surface bg-subtle text-ink-primary text-xs font-semibold flex items-center justify-center -ml-2 tabular-nums">
+                      <span className="relative w-7 h-7 rounded-full ring-2 ring-surface bg-subtle text-ink-primary text-xs font-semibold flex items-center justify-center -ml-2 tabular-nums">
                         +{extraUsersCount}
                       </span>
                     )}
