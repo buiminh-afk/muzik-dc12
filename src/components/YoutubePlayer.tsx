@@ -254,6 +254,8 @@ export default function YoutubePlayer({
   const totalDurationSeconds = parseDurationToSeconds(activeDuration);
 
   const initialSeekRef = useRef<number | null>(null);
+  const pendingSeekRef = useRef<{ time: number; setAt: number } | null>(null);
+  const reloadingRef = useRef<boolean>(false);
   const previousReloadTokenRef = useRef(reloadToken);
 
   // Initialize YouTube IFrame Player
@@ -325,7 +327,23 @@ export default function YoutubePlayer({
               if (event.data === YT.PlayerState.PLAYING) {
                 setIsBuffering(false);
                 setIsAutoplayBlocked(false);
-                latestProps.current.onPlayerStateChange('PLAYING', current);
+                reloadingRef.current = false;
+
+                if (pendingSeekRef.current) {
+                  const pending = pendingSeekRef.current;
+                  pendingSeekRef.current = null;
+                  const elapsed = (Date.now() - pending.setAt) / 1000;
+                  const adjustedTarget = Math.max(0, pending.time + elapsed);
+                  if (Math.abs(current - adjustedTarget) > 1.5) {
+                    event.target.seekTo(adjustedTarget, true);
+                    setCurrentTime(Math.floor(adjustedTarget));
+                    latestProps.current.onPlayerStateChange('PLAYING', adjustedTarget);
+                  } else {
+                    latestProps.current.onPlayerStateChange('PLAYING', current);
+                  }
+                } else {
+                  latestProps.current.onPlayerStateChange('PLAYING', current);
+                }
                 
                 // Revert manual play if app state is paused
                 if (!latestProps.current.isPlaying) {
@@ -339,14 +357,27 @@ export default function YoutubePlayer({
                     latestProps.current.onVideoTitleLoaded(currentVideoId, videoData.title);
                   }
                 }
-              } else if (event.data === YT.PlayerState.PAUSED) {
+              } else if (event.data === YT.PlayerState.PAUSED || event.data === YT.PlayerState.CUED) {
                 setIsBuffering(false);
-                latestProps.current.onPlayerStateChange('PAUSED', current);
-                
-                // Revert manual pause if app state is playing
-                if (latestProps.current.isPlaying) {
-                  event.target.playVideo();
-                  setIsAutoplayBlocked(true); // Autoplay might be blocked by browser
+                reloadingRef.current = false;
+
+                if (pendingSeekRef.current && !latestProps.current.isPlaying) {
+                  const pending = pendingSeekRef.current;
+                  pendingSeekRef.current = null;
+                  if (Math.abs(current - pending.time) > 1.5) {
+                    event.target.seekTo(pending.time, true);
+                    setCurrentTime(Math.floor(pending.time));
+                  }
+                }
+
+                if (event.data === YT.PlayerState.PAUSED) {
+                  latestProps.current.onPlayerStateChange('PAUSED', current);
+                  
+                  // Revert manual pause if app state is playing
+                  if (latestProps.current.isPlaying) {
+                    event.target.playVideo();
+                    setIsAutoplayBlocked(true); // Autoplay might be blocked by browser
+                  }
                 }
               } else if (event.data === YT.PlayerState.BUFFERING || event.data === YT.PlayerState.UNSTARTED) {
                 setIsBuffering(true);
@@ -422,35 +453,60 @@ export default function YoutubePlayer({
       setIsAutoplayBlocked(false); // Reset trạng thái chặn autoplay khi chuyển bài
       setIsBuffering(true); // Indicate loading for new video
       const startSeconds = seekTime ?? 0;
+      const intStart = Math.max(0, Math.floor(startSeconds));
+      reloadingRef.current = true;
+      pendingSeekRef.current = startSeconds > 0 ? { time: startSeconds, setAt: Date.now() } : null;
       if (isPlaying) {
         player.loadVideoById({
           videoId,
-          startSeconds,
+          startSeconds: intStart,
         });
       } else {
         player.cueVideoById({
           videoId,
-          startSeconds,
+          startSeconds: intStart,
         });
       }
     }
   }, [videoId, playerReady]);
 
-  // A forced room sync should reload the current video even when its ID did
-  // not change (for example, after a stalled YouTube iframe).
+  // A forced room sync should seek directly when the player is healthy on the
+  // same video, and only reload the iframe if it is on a different video or stalled.
   useEffect(() => {
     if (previousReloadTokenRef.current === reloadToken) return;
     if (!playerReady || !playerRef.current || !videoId) return;
     previousReloadTokenRef.current = reloadToken;
 
     const player = playerRef.current;
-    const startSeconds = latestProps.current.seekTime ?? player.getCurrentTime?.() ?? 0;
-    setIsBuffering(true);
+    const targetTime = latestProps.current.seekTime ?? player.getCurrentTime?.() ?? 0;
+    const loadedVideoId = player.getVideoData?.()?.video_id ?? '';
+    const state = player.getPlayerState?.();
+    const isHealthySameVideo =
+      loadedVideoId === videoId && (state === 1 || state === 2 || state === 5);
+
     setIsAutoplayBlocked(false);
+
+    if (isHealthySameVideo) {
+      reloadingRef.current = false;
+      pendingSeekRef.current = null;
+      player.seekTo(targetTime, true);
+      setCurrentTime(Math.floor(targetTime));
+      if (latestProps.current.isPlaying) {
+        player.playVideo();
+      } else {
+        player.pauseVideo();
+      }
+      return;
+    }
+
+    const intStart = Math.max(0, Math.floor(targetTime));
+    reloadingRef.current = true;
+    pendingSeekRef.current = targetTime > 0 ? { time: targetTime, setAt: Date.now() } : null;
+    setIsBuffering(true);
     if (latestProps.current.isPlaying) {
-      player.loadVideoById({ videoId, startSeconds });
+      player.loadVideoById({ videoId, startSeconds: intStart });
     } else {
-      player.cueVideoById({ videoId, startSeconds });
+      player.cueVideoById({ videoId, startSeconds: intStart });
     }
   }, [reloadToken, videoId, playerReady]);
 
@@ -469,6 +525,11 @@ export default function YoutubePlayer({
   useEffect(() => {
     if (seekTime !== null && seekTime !== undefined) {
       if (playerReady && playerRef.current && videoId) {
+        if (reloadingRef.current) {
+          pendingSeekRef.current = { time: seekTime, setAt: Date.now() };
+          setCurrentTime(Math.floor(seekTime));
+          return;
+        }
         playerRef.current.seekTo(seekTime, true);
         setCurrentTime(Math.floor(seekTime));
         if (isPlaying) {
