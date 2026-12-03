@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
-import { Music, Volume2, VolumeX, Volume1, Hourglass, AlertCircle } from 'lucide-react';
+import { Music, Volume2, VolumeX, Volume1, Hourglass, AlertCircle, ExternalLink } from 'lucide-react';
 
 interface YoutubePlayerProps {
   roomId: string;
@@ -23,6 +23,65 @@ interface YoutubePlayerProps {
   onVideoEnded: () => void;
   onVideoTitleLoaded: (videoId: string, title: string) => void;
   onTimeUpdate?: (time: number) => void;
+}
+
+interface PlayerFailure {
+  title: string;
+  message: string;
+  retryable: boolean;
+  errorCode?: number;
+  openOnYouTube?: boolean;
+}
+
+function getYoutubePlayerFailure(errorCode: number | null): PlayerFailure {
+  switch (errorCode) {
+    case 2:
+      return {
+        title: 'Video không hợp lệ',
+        message: 'Mã video không hợp lệ. Hãy chọn một video khác.',
+        retryable: false,
+        errorCode,
+      };
+    case 5:
+      return {
+        title: 'YouTube không phát được video',
+        message: 'Trình phát gặp lỗi khi mở video. Bạn có thể thử lại.',
+        retryable: true,
+        errorCode,
+      };
+    case 100:
+      return {
+        title: 'Video không còn khả dụng',
+        message: 'Video có thể đã bị xóa, đặt riêng tư hoặc không tồn tại.',
+        retryable: false,
+        errorCode,
+      };
+    case 101:
+    case 150:
+      return {
+        title: 'Video không cho phép phát nhúng',
+        message: 'Chủ video không cho phép phát trong Muzik. Hãy mở video trên YouTube hoặc chọn bài khác.',
+        retryable: false,
+        errorCode,
+        openOnYouTube: true,
+      };
+    case 153:
+      return {
+        title: 'YouTube chưa xác minh được trình phát',
+        message: 'Tải lại phòng. Nếu lỗi vẫn còn, hãy thử chọn video khác.',
+        retryable: true,
+        errorCode,
+      };
+    default:
+      return {
+        title: 'YouTube không phát được video',
+        message: errorCode === null
+          ? 'YouTube gặp lỗi khi phát video. Hãy thử lại hoặc chọn bài khác.'
+          : `YouTube trả về mã lỗi ${errorCode}. Hãy thử lại hoặc chọn bài khác.`,
+        retryable: true,
+        ...(errorCode !== null ? { errorCode } : {}),
+      };
+  }
 }
 
 // Format seconds to mm:ss
@@ -165,7 +224,8 @@ export default function YoutubePlayer({
   const [seekPreviewTime, setSeekPreviewTime] = useState<number | null>(null);
   const [playerDuration, setPlayerDuration] = useState(0);
   const [fetchedDuration, setFetchedDuration] = useState<string | undefined>(undefined);
-  const [apiError, setApiError] = useState(false);
+  const [playerFailure, setPlayerFailure] = useState<PlayerFailure | null>(null);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
   const endedTriggeredRef = useRef<string | null>(null);
   const seekPreviewTimeRef = useRef<number | null>(null);
@@ -204,6 +264,7 @@ export default function YoutubePlayer({
   // Reset ended trigger when queue item or videoId changes
   useEffect(() => {
     endedTriggeredRef.current = null;
+    setPlayerFailure(null);
   }, [trackKey]);
 
   // Use refs to store changing props to avoid stale closures in player callbacks
@@ -271,11 +332,17 @@ export default function YoutubePlayer({
 
     let player: any = null;
     let cancelled = false;
-    setApiError(false);
+    let playerApiLoaded = false;
+    let playerReadyTimeout: number | null = null;
+    setPlayerReady(false);
+    setPlayerFailure(null);
+    setIsAutoplayBlocked(false);
+    setIsBuffering(Boolean(latestProps.current.videoId));
 
     loadYoutubeAPI()
       .then((YT) => {
         if (cancelled) return;
+        playerApiLoaded = true;
 
         const playerConfig: any = {
           height: '100%',
@@ -294,8 +361,14 @@ export default function YoutubePlayer({
           events: {
             onReady: (event: any) => {
               if (cancelled) return;
+              if (playerReadyTimeout !== null) {
+                window.clearTimeout(playerReadyTimeout);
+                playerReadyTimeout = null;
+              }
               playerRef.current = event.target;
               setPlayerReady(true);
+              setPlayerFailure(null);
+              setIsRetrying(false);
               event.target.setVolume(isMuted ? 0 : volume);
               
               const currentVideoId = latestProps.current.videoId;
@@ -335,6 +408,8 @@ export default function YoutubePlayer({
               if (event.data === YT.PlayerState.PLAYING) {
                 setIsBuffering(false);
                 setIsAutoplayBlocked(false);
+                setPlayerFailure(null);
+                setIsRetrying(false);
                 reloadingRef.current = false;
 
                 if (pendingSeekRef.current) {
@@ -424,7 +499,17 @@ export default function YoutubePlayer({
               }
             },
             onError: (errEvent: any) => {
-              console.warn('YouTube player warning:', errEvent.data);
+              const rawErrorCode = errEvent?.data;
+              const reportedCode = typeof rawErrorCode === 'number'
+                ? rawErrorCode
+                : typeof rawErrorCode === 'string'
+                  ? Number(rawErrorCode)
+                  : Number.NaN;
+              const errorCode = Number.isFinite(reportedCode) ? reportedCode : null;
+              console.warn('YouTube player error:', errEvent?.data);
+              setPlayerFailure(getYoutubePlayerFailure(errorCode));
+              setIsBuffering(false);
+              setIsRetrying(false);
             }
           }
         };
@@ -435,26 +520,87 @@ export default function YoutubePlayer({
         }
 
         if (containerRef.current) {
+          playerReadyTimeout = window.setTimeout(() => {
+            if (cancelled || playerRef.current) return;
+            setPlayerFailure({
+              title: 'YouTube chưa phản hồi',
+              message: 'Trình phát chưa khởi động xong. Kiểm tra kết nối rồi thử lại.',
+              retryable: true,
+            });
+            setIsBuffering(false);
+            setIsRetrying(false);
+          }, 25_000);
           player = new YT.Player(containerRef.current, playerConfig);
         } else {
           console.error("Player container ref is missing");
+          setPlayerFailure({
+            title: 'Không tìm thấy khung phát',
+            message: 'Hãy tải lại phòng để khởi tạo lại trình phát.',
+            retryable: true,
+          });
+          setIsBuffering(false);
+          setIsRetrying(false);
         }
       })
       .catch((err) => {
         if (!cancelled) {
+          if (playerReadyTimeout !== null) {
+            window.clearTimeout(playerReadyTimeout);
+            playerReadyTimeout = null;
+          }
           console.error('Failed to load YouTube API:', err);
-          setApiError(true);
+          setPlayerFailure({
+            title: playerApiLoaded ? 'Không khởi tạo được YouTube player' : 'Không tải được YouTube API',
+            message: playerApiLoaded
+              ? 'YouTube đã tải nhưng trình phát không khởi động được. Hãy thử kết nối lại.'
+              : 'Muzik không tải được trình phát YouTube. Kiểm tra kết nối mạng rồi thử lại.',
+            retryable: true,
+          });
+          setIsBuffering(false);
+          setIsRetrying(false);
         }
       });
 
     return () => {
       cancelled = true;
+      if (playerReadyTimeout !== null) {
+        window.clearTimeout(playerReadyTimeout);
+      }
       if (player && typeof player.destroy === 'function') {
         player.destroy();
       }
       playerRef.current = null;
     };
   }, [roomId, retryCount]);
+
+  // Surface a stalled video after a sustained buffering period. The iframe does not
+  // expose its internal network failures, so report the player state rather than
+  // guessing which YouTube endpoint failed.
+  useEffect(() => {
+    if (!videoId || !playerReady || !isBuffering || isWaitingForOthers || playerFailure) {
+      return;
+    }
+
+    const timeout = window.setTimeout(() => {
+      let state: number | undefined;
+      try {
+        state = playerRef.current?.getPlayerState?.();
+      } catch {
+        state = undefined;
+      }
+
+      if (state === -1 || state === 3) {
+        setPlayerFailure({
+          title: 'Video tải quá lâu',
+          message: 'Trình phát chưa bắt đầu phát. Kiểm tra kết nối mạng hoặc thử tải lại video.',
+          retryable: true,
+        });
+        setIsBuffering(false);
+      }
+    }, 30_000);
+
+    return () => window.clearTimeout(timeout);
+  }, [videoId, playerReady, isBuffering, isWaitingForOthers, playerFailure]);
 
   // Handle videoId updates
   useEffect(() => {
@@ -749,39 +895,70 @@ export default function YoutubePlayer({
           </div>
         )}
 
-        {/* Loading / Buffering Overlay */}
-        {(videoId && (isBuffering || !playerReady)) && !isWaitingForOthers && !isAutoplayBlocked && (
+        {/* Player failure state takes priority over autoplay and loading states. */}
+        {videoId && !isWaitingForOthers && playerFailure && (
           <div
-            className={`absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/75 backdrop-blur-sm z-30 p-6 text-center ${
-              apiError ? '' : 'pointer-events-none'
-            }`}
+            role="alert"
+            aria-live="assertive"
+            className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/90 backdrop-blur-sm z-30 p-6 text-center"
           >
-            {apiError ? (
-              <>
-                <div className="w-12 h-12 rounded-full bg-status-danger/10 border border-status-danger/40 flex items-center justify-center mb-3 text-status-danger">
-                  <AlertCircle size={24} />
-                </div>
-                <h3 className="font-semibold text-sm text-status-danger mb-2">Không thể tải YouTube API</h3>
-                <p className="text-xs text-[#A8A49C] max-w-xs text-center mb-4 leading-relaxed">
-                  Quá trình kết nối quá lâu. Vui lòng kiểm tra mạng hoặc thử lại.
-                </p>
+            <div className="w-12 h-12 rounded-full bg-status-danger/10 border border-status-danger/40 flex items-center justify-center mb-3 text-status-danger">
+              <AlertCircle size={24} />
+            </div>
+            <h3 className="font-semibold text-sm text-status-danger mb-2">{playerFailure.title}</h3>
+            <p className="text-xs text-[#A8A49C] max-w-sm text-center mb-3 leading-relaxed">
+              {playerFailure.message}
+            </p>
+            {playerFailure.errorCode !== undefined && (
+              <p className="text-xs text-[#A8A49C] mb-4">Mã lỗi YouTube: {playerFailure.errorCode}</p>
+            )}
+            <div className="flex flex-wrap justify-center gap-2">
+              {playerFailure.retryable && (
                 <button
                   type="button"
+                  disabled={isRetrying}
                   onClick={() => {
-                    setApiError(false);
-                    setRetryCount(r => r + 1);
+                    setIsRetrying(true);
+                    setPlayerFailure(null);
+                    setPlayerReady(false);
+                    setIsBuffering(true);
+                    setRetryCount(count => count + 1);
                   }}
-                  className="px-4 py-2 bg-accent hover:bg-accent-hover text-accent-fg text-xs font-semibold rounded-lg transition-colors pointer-events-auto cursor-pointer min-h-[36px]"
+                  className="px-4 py-2 bg-accent hover:bg-accent-hover disabled:opacity-60 text-accent-fg text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:cursor-wait min-h-[40px]"
                 >
-                  Thử lại ngay
+                  Thử kết nối lại
                 </button>
-              </>
-            ) : (
-              <>
-                <div className="w-10 h-10 rounded-full border-[3px] border-accent/25 border-t-accent animate-spin mb-3" />
-                <h3 className="font-medium text-sm text-[#F5F3EE]">Đang tải nhạc...</h3>
-              </>
-            )}
+              )}
+              {playerFailure.openOnYouTube && (
+                <a
+                  href={`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 border border-line-strong hover:bg-white/5 text-ink-primary text-xs font-semibold rounded-lg transition-colors min-h-[40px] inline-flex items-center gap-2"
+                >
+                  Mở trên YouTube <ExternalLink size={14} aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Loading / Buffering Overlay */}
+        {videoId && !isWaitingForOthers && !playerFailure && !isAutoplayBlocked && (isBuffering || !playerReady) && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="absolute inset-0 flex flex-col items-center justify-center bg-[#0B0B0D]/75 backdrop-blur-sm z-30 p-6 text-center pointer-events-none"
+          >
+            <div className="w-10 h-10 rounded-full border-[3px] border-accent/25 border-t-accent animate-spin mb-3" />
+            <h3 className="font-medium text-sm text-[#F5F3EE]">
+              {isRetrying ? 'Đang kết nối lại với YouTube…' : playerReady ? 'Video đang tải…' : 'Đang kết nối với YouTube…'}
+            </h3>
+            <p className="text-xs text-[#A8A49C] max-w-xs mt-2 leading-relaxed">
+              {playerReady
+                ? 'Nếu video không bắt đầu phát, Muzik sẽ báo để bạn thử lại.'
+                : 'Quá trình này có thể lâu hơn khi kết nối tới YouTube không ổn định.'}
+            </p>
           </div>
         )}
 

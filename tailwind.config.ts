@@ -24,7 +24,7 @@ const config: Config = {
           strong: "var(--border-strong)",
         },
         accent: {
-          DEFAULT: "var(--accent)",
+          DEFAULT: "rgb(var(--accent-rgb) / <alpha-value>)",
           hover: "var(--accent-hover)",
           soft: "var(--accent-soft)",
           fg: "var(--accent-fg)",

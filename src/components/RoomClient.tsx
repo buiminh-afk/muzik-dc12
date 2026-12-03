@@ -13,6 +13,7 @@ import { useChatCommands } from '@/hooks/useChatCommands';
 import { useRoomSync } from '@/hooks/useRoomSync';
 import { useToast } from '@/components/ToastContext';
 import { useTheme } from '@/components/ThemeContext';
+import { AccentPicker } from '@/components/AccentPicker';
 import {
   Disc,
   Share2,
@@ -1140,6 +1141,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
                 {isVideoHidden ? <VideoOff size={16} aria-hidden="true" /> : <Video size={16} aria-hidden="true" />}
               </button>
 
+              <AccentPicker size="compact" />
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -1171,6 +1173,7 @@ export default function RoomClient({ roomId }: RoomClientProps) {
 
             {/* Mobile Toolbar + Overflow Menu */}
             <div className="flex md:hidden items-center gap-1.5 shrink-0">
+              <AccentPicker size="normal" />
               <button
                 type="button"
                 onClick={toggleTheme}

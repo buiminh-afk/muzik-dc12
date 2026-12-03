@@ -1,5 +1,7 @@
 'use client';
 
+import { AccentPicker } from '@/components/AccentPicker';
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -320,6 +322,7 @@ export default function Home() {
               />
             </div>
 
+            <AccentPicker />
             <button
               type="button"
               onClick={toggleTheme}

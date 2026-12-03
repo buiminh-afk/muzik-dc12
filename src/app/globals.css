@@ -14,6 +14,7 @@
   --text-secondary: #A8A49C;
   --text-muted: #75716A;
   --accent: #E87A35;
+  --accent-rgb: 232 122 53;
   --accent-hover: #F28B49;
   --accent-soft: rgba(232, 122, 53, 0.14);
   --accent-fg: #120D0A;
@@ -34,6 +35,7 @@
   --text-secondary: #5C574F;
   --text-muted: #7A746A;
   --accent: #C85A17;
+  --accent-rgb: 200 90 23;
   --accent-hover: #B04C10;
   --accent-soft: rgba(200, 90, 23, 0.11);
   --accent-fg: #FFFFFF;
